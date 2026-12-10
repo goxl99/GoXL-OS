@@ -1,9 +1,6 @@
-// GoXL OS runtime config. Safe to commit: the publishable key is designed to be public;
-// access is enforced by row-level security in the database.
-//
-// Leave supabaseUrl empty to run in DEMO mode (data stays in this browser, like the preview).
+// Public settings. The anon key is safe to publish: data is protected by row-level security.
 window.GX_CONFIG = {
-  supabaseUrl: '',          // e.g. https://abcdxyz.supabase.co   (Supabase > Project Settings > API)
-  supabaseAnonKey: '',      // the "anon" / publishable key
-  siteUrl: 'https://www.goxl.in/goxlos/'   // used in invitation and password-reset emails
+  supabaseUrl: 'https://zlyaofumahekjwrvyzbl.supabase.co',
+  supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpseWFvZnVtYWhla2p3cnZ5emJsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MjAwMzMsImV4cCI6MjExMjQ5NjAzM30.v0nuG6FU8FAyW-sQDj_MuWcI1UHldFbnP9diqKBi5BQ',
+  siteUrl: 'https://www.goxl.in/goxlos/'
 };

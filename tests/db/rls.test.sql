@@ -1,0 +1,202 @@
+\set ON_ERROR_STOP on
+\set QUIET on
+create schema t;
+grant usage on schema t to public;
+create table t.results (ok boolean, name text);
+grant all on t.results to public;
+
+create function t.check(cond boolean, name text) returns void language plpgsql as $$
+begin
+  insert into t.results values (coalesce(cond,false), name);
+end $$;
+create function t.login(u uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub', u::text, true);
+  perform set_config('role', 'authenticated', true);
+end $$;
+create function t.logout() returns void language plpgsql as $$
+begin
+  perform set_config('role', 'postgres', true);
+  perform set_config('request.jwt.claim.sub', '', true);
+end $$;
+create function t.n(q text) returns int language plpgsql as $$
+declare c int; begin execute 'select count(*) from (' || q || ') s' into c; return c; end $$;
+-- true when the statement is rejected (RLS violation, guard, or zero rows changed)
+create function t.denied(q text) returns boolean language plpgsql as $$
+declare c int;
+begin
+  execute q;
+  get diagnostics c = row_count;
+  return c = 0;
+exception when others then
+  return true;
+end $$;
+grant execute on all functions in schema t to public;
+
+-- ---- people ----
+insert into auth.users (id, email) values
+ ('00000000-0000-0000-0000-00000000000a','admin@goxl.test'),
+ ('00000000-0000-0000-0000-00000000000b','pm@goxl.test'),
+ ('00000000-0000-0000-0000-00000000000c','team@goxl.test'),
+ ('00000000-0000-0000-0000-00000000000d','fin@goxl.test'),
+ ('00000000-0000-0000-0000-00000000000e','clienta@a.test'),
+ ('00000000-0000-0000-0000-00000000000f','clientb@b.test'),
+ ('00000000-0000-0000-0000-000000000010','gone@goxl.test');
+
+insert into clients (id, code, name, status, data) values
+ ('cA','GXL-C-0001','Client A','Active','{"handover":{"status":"Open","acc":{}}}'),
+ ('cB','GXL-C-0002','Client B','Active','{}');
+
+select bootstrap_owner('admin@goxl.test','Admin');
+insert into profiles (id,email,name,role,status,access,client_id) values
+ ('00000000-0000-0000-0000-00000000000b','pm@goxl.test','PM','Project Manager','Active','{"tasks":"edit","clients":"edit","meetings":"edit","documents":"edit","support":"edit"}',null),
+ ('00000000-0000-0000-0000-00000000000c','team@goxl.test','Team','Team Member','Active','{"tasks":"edit","clients":"view","documents":"view","meetings":"view"}',null),
+ ('00000000-0000-0000-0000-00000000000d','fin@goxl.test','Fin','Finance','Active','{"invoices":"edit","expenses":"edit","bills":"edit","clients":"view","documents":"view"}',null),
+ ('00000000-0000-0000-0000-00000000000e','clienta@a.test','A Founder','Client','Active','{}','cA'),
+ ('00000000-0000-0000-0000-00000000000f','clientb@b.test','B Founder','Client','Active','{}','cB'),
+ ('00000000-0000-0000-0000-000000000010','gone@goxl.test','Gone','Team Member','Disabled','{"tasks":"edit","clients":"edit"}',null);
+
+insert into client_items (client_id, kind, key, data) values
+ ('cA','task','T-001','{"id":"T-001","owner":"Client","status":"week","due":5,"title":"Send balance sheet","comments":[{"by":"x","text":"hi"}],"answer":"","evidence":""}'),
+ ('cA','task','T-002','{"id":"T-002","owner":"GoXL","status":"week","due":9,"title":"Internal analysis","comments":[]}'),
+ ('cB','task','T-001','{"id":"T-001","owner":"Client","status":"week","due":5,"title":"B task","comments":[]}'),
+ ('cA','invoice','INV-001','{"id":"INV-001","date":"2026-12-01","base":1000,"paid":0}'),
+ ('cA','invoice','INV-002','{"id":"INV-002","date":null,"base":2000,"paid":0}'),
+ ('cA','meeting','M-1','{"id":"M-1","status":"Approved","minutes":{"summary":["ok"]}}'),
+ ('cA','meeting','M-2','{"id":"M-2","status":"Draft","minutes":{"summary":["unreviewed AI notes"]}}'),
+ ('cA','doc','d1','{"_k":"d1","name":"shared.pdf","shared":true,"path":"cA/u1/shared.pdf"}'),
+ ('cA','doc','d2','{"_k":"d2","name":"private.pdf","shared":false,"path":"cA/u2/private.pdf"}'),
+ ('cA','activity','a1','{"_k":"a1","t":"internal note"}'),
+ ('cA','support','s1','{"_k":"s1","from":"goxl","text":"welcome"}'),
+ ('cB','doc','d3','{"_k":"d3","name":"b.pdf","shared":true,"path":"cB/u3/b.pdf"}');
+insert into org_items (kind,key,data) values
+ ('lead','L-1','{"id":"L-1","company":"X"}'),
+ ('expense','E-1','{"id":"E-1","amt":10}'),
+ ('team','Viraj','{"n":"Viraj"}');
+insert into settings (key,data) values ('db.logo','{"v":{"dark":"x"}}'),('notif','{"freq":"daily"}');
+insert into storage.objects (bucket_id,name,owner_id) values
+ ('client-files','cA/u1/shared.pdf',null),('client-files','cA/u2/private.pdf',null),
+ ('client-files','cB/u3/b.pdf',null),('client-files','_org/u9/bill.jpg',null);
+
+-- ---- super admin ----
+begin;
+select t.login('00000000-0000-0000-0000-00000000000a');
+select t.check(t.n('select 1 from clients')=2, 'admin sees all clients');
+select t.check(t.n('select 1 from client_items')=12, 'admin sees all client items');
+select t.check(t.n('select 1 from audit_log')>=0, 'admin can read audit log');
+select t.check(t.n('select 1 from org_items')=3, 'admin sees org items');
+select t.logout();
+commit;
+
+-- ---- team member: tasks yes, invoices no ----
+begin;
+select t.login('00000000-0000-0000-0000-00000000000c');
+select t.check(t.n($$select 1 from client_items where kind='task'$$)=3, 'team reads tasks');
+select t.check(t.n($$select 1 from client_items where kind='invoice'$$)=0, 'team cannot read invoices');
+select t.check(t.denied($$insert into client_items(client_id,kind,key,data) values('cA','invoice','INV-9','{}')$$), 'team cannot insert invoices');
+select t.check(not t.denied($$update client_items set data=data||'{"status":"done"}' where client_id='cA' and kind='task' and key='T-002'$$), 'team can update tasks');
+select t.check(not t.denied($$insert into client_items(client_id,kind,key,data) values('cA','activity','a9','{"t":"x"}')$$), 'team can log activity');
+select t.check(not t.denied($$insert into org_items(kind,key,data) values('comm','c1','{"t":"x"}')$$), 'team can queue a reminder');
+select t.check(t.denied($$insert into org_items(kind,key,data) values('expense','E-9','{}')$$), 'team cannot add expenses');
+select t.check(t.n('select 1 from org_items')=1, 'team sees only team list');
+select t.check(t.denied($$update profiles set role='Super Admin' where id='00000000-0000-0000-0000-00000000000c'$$), 'team cannot self-promote');
+select t.check(t.denied($$update settings set data='{}' where key='notif'$$), 'team cannot change settings');
+select t.logout();
+commit;
+
+-- ---- finance ----
+begin;
+select t.login('00000000-0000-0000-0000-00000000000d');
+select t.check(t.n($$select 1 from client_items where kind='invoice'$$)=2, 'finance reads invoices');
+select t.check(not t.denied($$update client_items set data=data||'{"paid":500}' where kind='invoice' and key='INV-001' and client_id='cA'$$), 'finance edits invoices');
+select t.check(t.denied($$update client_items set data=data||'{"status":"done"}' where kind='task' and key='T-002'$$), 'finance cannot edit tasks');
+select t.check(t.n($$select 1 from client_items where kind='task'$$)=0, 'finance cannot read tasks');
+select t.logout();
+commit;
+
+-- ---- disabled ----
+begin;
+select t.login('00000000-0000-0000-0000-000000000010');
+select t.check(t.n('select 1 from clients')=0, 'disabled user sees no clients');
+select t.check(t.n('select 1 from client_items')=0, 'disabled user sees no items');
+select t.check(t.n('select 1 from profiles')=1, 'disabled user can still read own profile');
+select t.logout();
+commit;
+
+-- ---- client A ----
+begin;
+select t.login('00000000-0000-0000-0000-00000000000e');
+select t.check(t.n('select 1 from clients')=1, 'client sees only own client');
+select t.check(t.n($$select 1 from clients where id='cB'$$)=0, 'client cannot see another client');
+select t.check(t.n($$select 1 from client_items where client_id='cB'$$)=0, 'client cannot see another client''s items');
+select t.check(t.n($$select 1 from client_items where kind='task'$$)=2, 'client sees own tasks');
+select t.check(t.n($$select 1 from client_items where kind='invoice'$$)=1, 'client sees only issued invoices');
+select t.check(t.n($$select 1 from client_items where kind='meeting'$$)=1, 'client sees only approved/scheduled meetings');
+select t.check(t.n($$select 1 from client_items where kind='doc'$$)=1, 'client sees only shared documents');
+select t.check(t.n($$select 1 from client_items where kind='activity'$$)=0, 'client cannot read internal activity');
+select t.check(t.n('select 1 from org_items')=0, 'client cannot read company records');
+select t.check(t.n('select 1 from settings')=1, 'client reads only the logo setting');
+select t.check(t.n('select 1 from profiles')=1, 'client reads only own profile');
+-- allowed writes
+select t.check(not t.denied($$update client_items set data=data||'{"answer":"yes","status":"done","doneOn":"2026-12-10"}' where client_id='cA' and kind='task' and key='T-001'$$), 'client completes own task');
+select t.check(not t.denied($$update client_items set data=jsonb_set(data,'{comments}',data->'comments'||'[{"by":"me","text":"more"}]') where client_id='cA' and kind='task' and key='T-001'$$), 'client appends a comment');
+select t.check(not t.denied($$insert into client_items(client_id,kind,key,data) values('cA','doc','d9','{"name":"x","shared":true}')$$), 'client uploads a shared document');
+select t.check(not t.denied($$insert into client_items(client_id,kind,key,data) values('cA','support','s9','{"from":"client","text":"hello"}')$$), 'client sends a support message');
+select t.check(not t.denied($$update client_items set data=data||'{"seenC":true}' where client_id='cA' and kind='support' and key='s1'$$), 'client marks a message seen');
+-- blocked writes
+select t.check(t.denied($$update client_items set data=data||'{"status":"done"}' where client_id='cA' and kind='task' and key='T-002'$$), 'client cannot touch GoXL tasks');
+select t.check(t.denied($$update client_items set data=data||'{"due":99}' where client_id='cA' and kind='task' and key='T-001'$$), 'client cannot change due day');
+select t.check(t.denied($$update client_items set data=data||'{"owner":"GoXL"}' where client_id='cA' and kind='task' and key='T-001'$$), 'client cannot reassign');
+select t.check(t.denied($$update client_items set data=data||'{"comments":[]}' where client_id='cA' and kind='task' and key='T-001'$$), 'client cannot delete comments');
+select t.check(t.denied($$update client_items set data=data||'{"status":"backlog"}' where client_id='cA' and kind='task' and key='T-001'$$), 'client cannot set arbitrary status');
+select t.check(t.denied($$insert into client_items(client_id,kind,key,data) values('cA','task','T-9','{"owner":"Client"}')$$), 'client cannot create tasks');
+select t.check(t.denied($$insert into client_items(client_id,kind,key,data) values('cA','doc','d8','{"name":"x","shared":false}')$$), 'client cannot add private docs');
+select t.check(t.denied($$insert into client_items(client_id,kind,key,data) values('cB','doc','d7','{"name":"x","shared":true}')$$), 'client cannot write into another client');
+select t.check(t.denied($$insert into client_items(client_id,kind,key,data) values('cA','support','s8','{"from":"goxl","text":"fake"}')$$), 'client cannot impersonate GoXL');
+select t.check(t.denied($$update client_items set data=data||'{"paid":9999}' where kind='invoice' and key='INV-001'$$), 'client cannot edit invoices');
+select t.check(t.denied($$delete from client_items where client_id='cA' and kind='task'$$), 'client cannot delete tasks');
+select t.check(t.denied($$update clients set name='Hacked' where id='cA'$$), 'client cannot edit the client record');
+select t.check(t.denied($$update profiles set status='Active', role='Super Admin' where id='00000000-0000-0000-0000-00000000000e'$$), 'client cannot promote self');
+select t.check(t.denied($$insert into org_items(kind,key,data) values('lead','L-9','{}')$$), 'client cannot add leads');
+select t.check(t.denied($$insert into org_items(kind,key,data) values('comm','c9','{}')$$), 'client cannot add comms');
+select portal_accept_handover('{"D1":"2026-12-10"}'::jsonb, '2026-12-11');
+select t.logout();
+commit;
+select t.check((select data->'handover'->'acc'->>'D1' from clients where id='cA')='2026-12-10', 'handover acceptance recorded');
+select t.check((select data->'handover'->>'status' from clients where id='cA')='Open', 'handover acceptance keeps other fields');
+
+-- ---- storage ----
+begin;
+select t.login('00000000-0000-0000-0000-00000000000e');
+select t.check(t.n($$select 1 from storage.objects where name='cA/u1/shared.pdf'$$)=1, 'client opens shared file');
+select t.check(t.n($$select 1 from storage.objects where name='cA/u2/private.pdf'$$)=0, 'client cannot open private file');
+select t.check(t.n($$select 1 from storage.objects where name like 'cB/%' or name like '_org/%'$$)=0, 'client cannot open other folders');
+select t.check(not t.denied($$insert into storage.objects(bucket_id,name,owner_id) values('client-files','cA/u5/mine.pdf','00000000-0000-0000-0000-00000000000e')$$), 'client uploads into own folder');
+select t.check(t.n($$select 1 from storage.objects where name='cA/u5/mine.pdf'$$)=1, 'client reads own upload');
+select t.check(t.denied($$insert into storage.objects(bucket_id,name) values('client-files','cB/u6/x.pdf')$$), 'client cannot upload into another folder');
+select t.logout();
+commit;
+begin;
+select t.login('00000000-0000-0000-0000-00000000000d');
+select t.check(t.n($$select 1 from storage.objects where name like '_org/%'$$)=1, 'finance opens company bills');
+select t.check(t.n($$select 1 from storage.objects where name like 'cA/%'$$)>=1, 'finance opens client files (documents view)');
+select t.logout();
+commit;
+
+-- ---- guards ----
+begin;
+select t.login('00000000-0000-0000-0000-00000000000a');
+select t.check(t.denied($$update profiles set status='Disabled' where id='00000000-0000-0000-0000-00000000000a'$$), 'last Super Admin cannot be disabled');
+select t.check(not t.denied($$update profiles set role='Finance' where id='00000000-0000-0000-0000-00000000000c'$$), 'admin can change a role');
+select t.check(t.denied($$delete from audit_log$$), 'audit log cannot be deleted from the app');
+select t.logout();
+commit;
+select t.check((select count(*) from audit_log where table_name='client_items')>0, 'audit log records item changes');
+select t.check((select count(*) from audit_log where kind in ('activity','comm','support'))=0, 'chatty kinds are not audited');
+select t.check(exists(select 1 from audit_log where changed_keys @> array['answer']), 'audit log records changed keys');
+
+-- ---- ordering ----
+select t.check((select array_agg(key order by seq) from client_items where client_id='cA' and kind='invoice')=array['INV-001','INV-002'], 'seq preserves insertion order');
+
+select ok, name from t.results where not ok;
+select format('%s checks, %s failed', count(*), count(*) filter (where not ok)) as summary from t.results;

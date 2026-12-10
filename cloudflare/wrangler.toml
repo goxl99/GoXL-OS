@@ -1,0 +1,4 @@
+name = "goxl-os-route"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+routes = [{ pattern = "www.goxl.in/goxlos*", zone_name = "goxl.in" }]

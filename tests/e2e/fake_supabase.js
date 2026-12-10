@@ -1,0 +1,59 @@
+// In-memory stand-in for @supabase/supabase-js, used by the browser tests. Serves vendor/supabase.js.
+(function () {
+  const seed = window.__FAKE_SEED || { clients: [], client_items: [], org_items: [], settings: [], profiles: [] };
+  const tables = JSON.parse(JSON.stringify(seed));
+  const users = window.__FAKE_USERS || {};              // email -> { id, password }
+  const pk = { clients: ['id'], client_items: ['client_id','kind','key'], org_items: ['kind','key'], settings: ['key'], profiles: ['id'] };
+  let seq = 1000, session = null; const calls = [];
+  try { session = JSON.parse(sessionStorage.getItem('fake-session')); } catch (e) {}
+  function builder(name) {
+    const st = { op: 'select', filters: [], rows: null, patch: null, single: false };
+    const api = {
+      select() { return api; }, order() { return api; }, range(a, b) { st.range = [a, b]; return api; },
+      eq(c, v) { st.filters.push(r => r[c] === v); return api; },
+      in(c, vs) { st.filters.push(r => vs.includes(r[c])); return api; },
+      like() { return api; },
+      maybeSingle() { st.single = true; return api; }, single() { st.single = true; return api; },
+      insert(rows) { st.op = 'insert'; st.rows = [].concat(rows); return api; },
+      upsert(rows) { st.op = 'upsert'; st.rows = [].concat(rows); return api; },
+      update(p) { st.op = 'update'; st.patch = p; return api; },
+      delete() { st.op = 'delete'; return api; },
+      then(res, rej) { return Promise.resolve(run()).then(res, rej); }
+    };
+    function run() {
+      const t = tables[name], hit = () => t.filter(r => st.filters.every(f => f(r)));
+      calls.push({ table: name, op: st.op });
+      if (st.op === 'select') {
+        let rows = JSON.parse(JSON.stringify(hit()));
+        if (st.range) rows = rows.slice(st.range[0], st.range[1] + 1);
+        return { data: st.single ? (rows[0] || null) : rows, error: null };
+      }
+      if (st.op === 'insert') { st.rows.forEach(r => t.push({ ...JSON.parse(JSON.stringify(r)), seq: ++seq })); return { error: null }; }
+      if (st.op === 'upsert') { st.rows.forEach(r => { const i = t.findIndex(x => pk[name].every(c => x[c] === r[c])); const c = JSON.parse(JSON.stringify(r)); if (i >= 0) t[i] = { ...t[i], ...c }; else t.push({ ...c, seq: ++seq }); }); return { error: null }; }
+      if (st.op === 'update') { hit().forEach(r => Object.assign(r, JSON.parse(JSON.stringify(st.patch)))); return { error: null }; }
+      if (st.op === 'delete') { const h = new Set(hit()); tables[name] = t.filter(r => !h.has(r)); return { error: null }; }
+    }
+    return api;
+  }
+  const client = {
+    from: builder,
+    rpc: async (n, a) => { calls.push({ rpc: n }); if (n === 'activate_me') tables.profiles.forEach(p => { if (session && p.id === session.user.id && p.status === 'Invited') p.status = 'Active'; }); if (n === 'clear_must_change_password') tables.profiles.forEach(p => { if (session && p.id === session.user.id) p.must_change_password = false; }); return { error: null }; },
+    functions: { invoke: async (n, o) => { calls.push({ fn: n, body: o.body }); return { data: { ok: true }, error: null }; } },
+    storage: { from: () => ({ upload: async (path) => { calls.push({ upload: path }); return { error: null }; }, createSignedUrl: async (p) => ({ data: { signedUrl: 'https://example.invalid/' + p }, error: null }) }) },
+    auth: {
+      getSession: async () => ({ data: { session } }),
+      signInWithPassword: async ({ email, password }) => {
+        const u = users[String(email).toLowerCase()];
+        if (!u || u.password !== password) return { data: null, error: { message: 'Invalid login credentials' } };
+        session = { access_token: 'tok', user: { id: u.id, email } }; sessionStorage.setItem('fake-session', JSON.stringify(session));
+        return { data: { session }, error: null };
+      },
+      updateUser: async ({ password }) => { calls.push({ setPassword: password.length }); return { data: {}, error: null }; },
+      resetPasswordForEmail: async (e) => { calls.push({ reset: e }); return { error: null }; },
+      signOut: async () => { session = null; sessionStorage.removeItem('fake-session'); return { error: null }; },
+      onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } })
+    }
+  };
+  window.__fake = { tables, calls };
+  window.supabase = { createClient: () => client };
+})();

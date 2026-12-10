@@ -1,0 +1,25 @@
+# Supabase CLI config. Hosted-project auth settings are pushed with `supabase config push`.
+project_id = "goxl-os"
+
+[api]
+enabled = true
+schemas = ["public"]
+max_rows = 1000
+
+[auth]
+site_url = "https://www.goxl.in/goxlos/"
+additional_redirect_urls = ["https://www.goxl.in/goxlos/", "https://goxl.in/goxlos/", "http://localhost:8788/goxlos/"]
+enable_signup = false              # logins are created only by a Super Admin (invite-user function)
+minimum_password_length = 10
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+
+[auth.email]
+enable_signup = false
+enable_confirmations = true
+double_confirm_changes = true
+
+[functions.ai]
+verify_jwt = true
+[functions.invite-user]
+verify_jwt = true

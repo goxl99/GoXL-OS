@@ -22,8 +22,9 @@
 ## 2. Configure the app
 Edit `web/goxlos/config.js`: set `supabaseUrl` and `supabaseAnonKey` (the anon key is public by design; RLS protects data).
 
-## 3. Cloudflare Pages
-Create a Pages project from the GitHub repo: build command empty, output directory `web`.
+## 3. Cloudflare
+Workers & Pages → connect the GitHub repo. Build command empty, deploy command `npx wrangler deploy`; the root `wrangler.jsonc` serves `web/` (app at `/goxlos/`).
+(A classic Pages project also works: build command empty, output directory `web`.)
 If `www.goxl.in` is hosted elsewhere, attach the Pages project to a subdomain, or deploy `cloudflare/worker.js`
 (edit `PAGES_ORIGIN`) with the route `www.goxl.in/goxlos*`.
 

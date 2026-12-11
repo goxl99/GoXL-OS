@@ -25,5 +25,8 @@ verify_jwt = true
 verify_jwt = true
 [functions.mcp]
 verify_jwt = false   # the function checks the OAuth token itself so discovery works
+[functions.gcal]
+verify_jwt = false
+
 [functions.notify]
 verify_jwt = false   # called by the database trigger with a shared secret (x-notify-secret)

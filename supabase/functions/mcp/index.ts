@@ -20,6 +20,7 @@ const send = (body: unknown, status = 200, extra: Record<string, string> = {}) =
 
 const READ_CLIENT_KINDS = ["task", "meeting", "invoice", "doc", "activity", "support", "session"];
 const READ_ORG_KINDS = ["lead", "proposal", "contract", "expense", "bill"];
+const MEETING_TYPES = ["Discovery meeting", "Founder session", "Weekly review", "Strategy meeting", "Operations meeting", "Team meeting", "Site visit", "Internal meeting"];
 const TASK_STATUS = ["week", "backlog", "all", "done"];
 const today = () => new Date().toISOString().slice(0, 10);
 const cap = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n);
@@ -125,6 +126,30 @@ const tools: Tool[] = [
       const k = "a" + crypto.randomUUID().replace(/-/g, "").slice(0, 10);
       const { error } = await sb.from("client_items").insert({ client_id: cap(a.client_id, 60), kind: "activity", key: k, data: { d: today(), t: text + " (via Claude)", _k: k } });
       if (error) throw error; return { added: true };
+    },
+  },
+  {
+    name: "add_meeting_transcript",
+    description: "File a meeting transcript (for example one read from Wispr Flow) under a client. It appears in Meetings as 'Awaiting transcript' with the text filled in; someone then presses Generate minutes in GoXL OS and approves the result. Nothing is sent or created from it automatically.",
+    inputSchema: obj({
+      client_id: str("Client id"), title: str("Meeting title"), transcript: str("Full transcript text"),
+      type: { type: "string", enum: MEETING_TYPES, description: "Meeting type (default Weekly review)" },
+    }, ["client_id", "title", "transcript"]),
+    run: async (sb, a) => {
+      const cid = cap(a.client_id, 60), transcript = cap(a.transcript, 150000);
+      if (transcript.length < 60) throw new Error("Transcript is too short");
+      const { data: c, error: e0 } = await sb.from("clients").select("data").eq("id", cid).maybeSingle();
+      if (e0) throw e0; if (!c) throw new Error("Client not found or not visible to you");
+      const ist = new Date(Date.now() + 5.5 * 3600 * 1000);          // India time, as the app shows it
+      const start = String((c.data as any)?.start ?? "");
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(start) ? Math.max(1, Math.floor((Date.parse(ist.toISOString().slice(0, 10)) - Date.parse(start)) / 86400000) + 1) : 1;
+      const id = "M-" + Date.now().toString(36).slice(-5).toUpperCase();
+      const m = {
+        id, title: cap(a.title, 200), type: MEETING_TYPES.includes(a.type) ? a.type : "Weekly review", day,
+        time: ist.toISOString().slice(11, 16), status: "Awaiting transcript", by: cap((c.data as any)?.pm, 80), minutes: null, transcript, source: "claude",
+      };
+      const { error } = await sb.from("client_items").insert({ client_id: cid, kind: "meeting", key: id, data: m });
+      if (error) throw error; return { created: id, title: m.title, status: m.status };
     },
   },
   {

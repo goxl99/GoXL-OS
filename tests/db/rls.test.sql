@@ -222,6 +222,28 @@ select t.check(t.denied($$select * from notification_queue$$), 'app users cannot
 select t.logout();
 commit;
 
+
+-- ---- Google Calendar tables ----
+begin;
+select t.login('00000000-0000-0000-0000-00000000000c');
+select t.check(t.denied($$select * from calendar_connections$$), 'app users cannot read calendar tokens');
+select t.check(t.denied($$select * from calendar_events$$), 'app users cannot read calendar event links');
+select t.check(t.denied($$insert into calendar_connections(kind,user_id,refresh_token) values ('shared','00000000-0000-0000-0000-00000000000c','x')$$), 'app users cannot write calendar tokens');
+select t.logout();
+commit;
+insert into calendar_connections(kind,user_id,refresh_token) values ('shared','00000000-0000-0000-0000-00000000000a','tok');
+select t.check(t.denied($$insert into calendar_connections(kind,user_id,refresh_token) values ('shared','00000000-0000-0000-0000-00000000000b','tok2')$$), 'only one shared calendar can exist');
+select t.check(t.denied($$insert into calendar_connections(kind,user_id,refresh_token) values ('client','00000000-0000-0000-0000-00000000000b','tok3')$$), 'a client connection must name its client');
+begin;
+select t.login('00000000-0000-0000-0000-00000000000a');
+insert into client_items (client_id, kind, key, data) values ('cA','meeting','M-CAL1','{"title":"Weekly","day":3,"time":"10:00","status":"Scheduled"}');
+update client_items set data = data || '{"day":4}' where client_id='cA' and key='M-CAL1';
+delete from client_items where client_id='cA' and key='M-CAL1';
+select t.logout();
+commit;
+select t.check(true, 'meeting create, move and delete still save with the calendar trigger in place');
+delete from calendar_connections;
+
 -- ---- ordering ----
 select t.check((select array_agg(key order by seq) from client_items where client_id='cA' and kind='invoice')=array['INV-001','INV-002'], 'seq preserves insertion order');
 

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Connect Claude to GoXL OS</title>
+<link rel="stylesheet" href="authorize.css"></head>
+<body><main class="card">
+<h1>Connect Claude to GoXL OS</h1>
+<p id="msg" class="muted">Loading…</p>
+<form id="login" hidden>
+  <label>Email<input id="em" type="email" autocomplete="username" required></label>
+  <label>Password<input id="pw" type="password" autocomplete="current-password" required></label>
+  <button type="submit">Sign in</button>
+</form>
+<div id="ask" hidden>
+  <p>Signed in as <b id="who"></b>.</p>
+  <p><b id="app"></b> wants to use GoXL OS as you. It can read clients, tasks and company records you can see, create tasks and notes, and change a task or client status. It cannot delete anything, change users or roles, or touch invoices and payments.</p>
+  <div class="row"><button id="ok">Allow</button><button id="no" class="ghost">Cancel</button></div>
+</div>
+</main>
+<script src="../config.js"></script><script src="../vendor/supabase.js"></script><script src="authorize.js"></script>
+</body></html>

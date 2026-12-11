@@ -2,5 +2,6 @@
 window.GX_CONFIG = {
   supabaseUrl: 'https://zlyaofumahekjwrvyzbl.supabase.co',
   supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpseWFvZnVtYWhla2p3cnZ5emJsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MjAwMzMsImV4cCI6MjExMjQ5NjAzM30.v0nuG6FU8FAyW-sQDj_MuWcI1UHldFbnP9diqKBi5BQ',
-  siteUrl: 'https://www.goxl.in/goxlos/'
+  siteUrl: 'https://www.goxl.in/goxlos/',
+  claudeClientId: '258a178a-9c6b-4d9b-a146-67dca0afb1b5'
 };

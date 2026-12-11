@@ -195,6 +195,33 @@ select t.check((select count(*) from audit_log where table_name='client_items')>
 select t.check((select count(*) from audit_log where kind in ('activity','comm','support'))=0, 'chatty kinds are not audited');
 select t.check(exists(select 1 from audit_log where changed_keys @> array['answer']), 'audit log records changed keys');
 
+-- ---- notifications ----
+select t.check((select count(*) from notification_queue where kind='invoice' and event='created')>=2, 'new invoices are queued for email');
+begin;
+select t.login('00000000-0000-0000-0000-00000000000a');
+update client_items set data = jsonb_set(data,'{note}','"x"') where client_id='cA' and kind='invoice' and key='INV-001';
+select t.logout();
+commit;
+select t.check((select count(*) from notification_queue where key='INV-001' and event='updated')=0, 'an edit that is not a status change is not emailed');
+begin;
+select t.login('00000000-0000-0000-0000-00000000000a');
+update client_items set data = jsonb_set(data,'{status}','"Paid"') where client_id='cA' and kind='invoice' and key='INV-001';
+update client_items set data = jsonb_set(data,'{status}','"Overdue"') where client_id='cA' and kind='invoice' and key='INV-001';
+select t.logout();
+commit;
+select t.check((select count(*) from notification_queue where key='INV-001' and event='updated')=1, 'repeat status changes within 10 minutes send one email');
+begin;
+select t.login('00000000-0000-0000-0000-00000000000a');
+insert into client_items (client_id, kind, key, data) values ('cA','activity','act-n1','{"t":"note"}');
+select t.logout();
+commit;
+select t.check((select count(*) from notification_queue where key='act-n1')=0, 'activity lines are not emailed');
+begin;
+select t.login('00000000-0000-0000-0000-00000000000c');
+select t.check(t.denied($$select * from notification_queue$$), 'app users cannot read the email queue');
+select t.logout();
+commit;
+
 -- ---- ordering ----
 select t.check((select array_agg(key order by seq) from client_items where client_id='cA' and kind='invoice')=array['INV-001','INV-002'], 'seq preserves insertion order');
 

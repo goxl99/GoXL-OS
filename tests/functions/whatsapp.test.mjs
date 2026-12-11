@@ -98,11 +98,12 @@ await t('incoming message is stored once and the team is told without the text',
   assert.equal((await hook(incoming('wamid.A', 'will meet tomorrow'))).status, 200);
   const m = __tables.whatsapp_messages;
   assert.equal(m.length, 1); assert.equal(m[0].body, 'will meet tomorrow'); assert.equal(m[0].direction, 'in'); assert.equal(m[0].wa_id, '919876543210'); assert.equal(m[0].profile_name, 'Fenil Shah');
-  const mails = calls.filter(c => c.url.includes('resend'));
-  assert.equal(mails.length, 2, 'Super Admin and Project Manager only');
-  const sent = JSON.parse(mails[0].init.body);
-  assert.match(sent.subject, /Aspire Packaging/); assert.ok(!sent.html.includes('will meet tomorrow'));
-  assert.deepEqual(mails.map(c => JSON.parse(c.init.body).to[0]).sort(), ['admin@goxl.in', 'pm@goxl.in']);
+  const calls_ = calls.filter(c => c.url.includes('resend'));
+  assert.equal(calls_.length, 1, 'the team copies go out as one batch request');
+  const mails = JSON.parse(calls_[0].init.body);
+  assert.equal(mails.length, 2, 'Super Admin and Project Manager only, one message each');
+  assert.match(mails[0].subject, /Aspire Packaging/); assert.ok(!mails[0].html.includes('will meet tomorrow'));
+  assert.deepEqual(mails.map(m => m.to[0]).sort(), ['admin@goxl.in', 'pm@goxl.in']);
 });
 await t('Meta retrying the same message does not duplicate it or email again', async () => {
   calls.length = 0;

@@ -41,6 +41,9 @@ A denied write shows a toast and reloads server state. Refresh polls every 45 s 
 ## Team tasks
 Internal tasks not tied to a client: `DB.ttasks` (org_items kind `ttask`, migration `20261211000004_team_tasks.sql`), page permission `tasks`. UI in `js/teamtasks.js` (switch on the Tasks page). Ids are `TT-<random>` so two people adding at once never collide.
 
+## Sales pipeline (leads, proposals, contracts)
+`js/sales.js` (loaded after `app.js`, overrides the older list-only handlers there) owns CRM lead editing, the Proposals page and the Contracts page. Proposals move Draft / Sent / Negotiating / Accepted / Rejected; contracts Draft / Sent / Signed / Expired / Terminated. Moving either forward moves the linked lead forward in CRM, never back. Contracts can print a draft agreement from the client's plan and payment milestones and can hold the signed file (stored under the client's folder, so it needs Documents, Tasks or Clients edit access). Edit rights follow the page level (`proposals`, `contracts`, `crm`); the database enforces the same. Tests: `tests/e2e/sales_pipeline.py`.
+
 ## WhatsApp
 See `docs/WHATSAPP.md`: `whatsapp` edge function, `whatsapp_messages` table, `js/whatsapp.js` (Communication → WhatsApp inbox and the Integrations card).
 

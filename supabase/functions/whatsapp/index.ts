@@ -68,6 +68,24 @@ async function handleWebhook(req: Request): Promise<Response> {
   return new Response("ok");
 }
 
+// Resend allows about 2 requests a second: send the team's copies as one batch and retry politely on 429.
+async function sendMails(mails: unknown[]) {
+  const post = async (path: string, payload: unknown) => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        const r = await fetch(`https://api.resend.com${path}`, { method: "POST", headers: { authorization: `Bearer ${RESEND}`, "content-type": "application/json" }, body: JSON.stringify(payload) });
+        if (r.ok) return true;
+        if (r.status !== 429 && r.status < 500) return false;
+        const ra = Number(r.headers.get("retry-after"));
+        await new Promise((x) => setTimeout(x, (Number.isFinite(ra) && ra > 0 ? ra * 1000 : 600 * 2 ** attempt) + Math.random() * 400));
+      } catch { await new Promise((x) => setTimeout(x, 600 * 2 ** attempt)); }
+    }
+    return false;
+  };
+  if (mails.length > 1 && (await post("/emails/batch", mails))) return;
+  for (const m of mails) await post("/emails", m);
+}
+
 // Email the team that something arrived. Names the person, never the message text.
 async function alertTeam(fresh: { wa_id: string; profile_name: string | null }[]) {
   if (!RESEND) return;
@@ -87,12 +105,7 @@ async function alertTeam(fresh: { wa_id: string; profile_name: string | null }[]
     const subject = `[GoXL] New WhatsApp message from ${name}`;
     const html = `<div style="font:15px/1.5 system-ui,sans-serif;color:#1b3a2d"><p><b>New WhatsApp message</b> from ${esc(name)}</p>` +
       `<p><a href="${esc(SITE)}">Open GoXL OS</a> and go to Communication, WhatsApp.</p></div>`;
-    for (const email of to) {
-      await fetch("https://api.resend.com/emails", {
-        method: "POST", headers: { authorization: `Bearer ${RESEND}`, "content-type": "application/json" },
-        body: JSON.stringify({ from: FROM, to: [email], subject, html }),
-      }).catch(() => {});
-    }
+    await sendMails(to.map((email) => ({ from: FROM, to: [email], subject, html })));
   }
 }
 

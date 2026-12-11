@@ -9,6 +9,7 @@ const nowD=()=>TODAY.getDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','A
 const firstClientId=()=>(DB.clients.find(x=>x.stages.length||x.lcc)||DB.clients[0]||{}).id;
 const ME_NAME=()=>(window.GX_ME&&GX_ME.name)||'Viraj Desai';
 const nextNum=a=>a.reduce((m,x)=>Math.max(m,+(String(x.id).match(/(\d+)$/)||[0,0])[1]),0)+1;
+const nextCode=()=>'GXL-C-'+String(DB.clients.reduce((m,c)=>Math.max(m,+((/(\d+)$/.exec(c.code||'')||[0,0])[1])),0)+1).padStart(4,'0');
 const D0=s=>new Date(s+'T00:00:00');
 const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
 const diff=(a,b)=>Math.round((a-b)/864e5);
@@ -185,7 +186,7 @@ const weekRange=(off=0)=>{const m=addDays(TODAY,-((TODAY.getDay()+6)%7)+off*7);r
 const inWeek=(d,off=0)=>{const[a,b]=weekRange(off);return d>=a&&d<=b};
 function logA(c,t){c.activity.unshift({d:TODAY_ISO,t});}
 function comm(ch,to,sub,st){DB.comms.unshift({t:TODAY_ISO+' '+new Date().toTimeString().slice(0,5),ch,to,sub,st:st||'Queued in preview, not sent'})}
-let nextT=()=>{let m=0;DB.clients.forEach(c=>c.tasks.forEach(t=>{m=Math.max(m,+t.id.slice(2))}));return 'T-'+String(m+1).padStart(3,'0')};
+let nextT=()=>{let m=0;DB.clients.forEach(c=>c.tasks.forEach(t=>{m=Math.max(m,+((/(\d+)$/.exec(String(t.id))||[0,0])[1]))}));return 'T-'+String(m+1).padStart(3,'0')};
 
 /* ===== state, modal, router ===== */
 const S={as:null,psign:false,sc:'c1',rc:'c1',rmode:'internal',dc:'c1',page:'overview',cid:'c1',tab:'overview',view:'board',tv:'board',portal:false,ptab:'tasks',tf:{owner:'all',client:'all',q:''},lf:'',ai:[]};
@@ -280,7 +281,7 @@ ACT.closeM=closeM;
 ACT.saveLead=()=>{const c=$('#lc').value.trim();if(!c){toast('Enter the company name');return}DB.leads.unshift({id:'L-'+(DB.leads.length+1+Math.floor(Math.random()*90)),company:c,city:$('#lci').value,founder:$('#lf').value,stage:'New lead',src:'Manual',owner:'Viraj Desai',next:'2026-12-11',notes:$('#ln').value});save();closeM();render();toast('Lead added')};
 ACT.openLead=id=>{const l=DB.leads.find(x=>x.id===id);modal(`<h2>${esc(l.company)}</h2><p class="muted">${esc(l.city)} · ${esc(l.founder)} · source ${esc(l.src)}</p><label class="f">Stage<select id="ls">${LSTAGES.map(s=>`<option ${s===l.stage?'selected':''}>${s}</option>`).join('')}</select></label><label class="f">Notes<textarea id="ln2">${esc(l.notes)}</textarea></label><div class="row"><button class="btn pri" data-a="saveLeadStage" data-v="${id}">Save</button>${l.cid?`<button class="btn" data-a="openClient" data-v="${l.cid}">Open client workspace</button>`:`<button class="btn acc" data-a="convertLead" data-v="${id}">Convert to client</button>`}<button class="btn" data-a="closeM">Close</button></div><p class="faint sm" style="margin-top:12px">Converting copies this lead into a client record, so nothing is typed twice. The plan and tasks come later, when you upload the final proposal.</p>`)};
 ACT.saveLeadStage=id=>{const l=DB.leads.find(x=>x.id===id);l.stage=$('#ls').value;l.notes=$('#ln2').value;save();closeM();render();toast('Lead updated')};
-ACT.convertLead=id=>{const l=DB.leads.find(x=>x.id===id);const n=DB.clients.length+1;const c={id:'c'+Date.now().toString(36),code:'GXL-C-'+String(n).padStart(4,'0'),name:l.company,founder:l.founder,city:l.city,industry:'',pm:l.owner,status:'Onboarding',start:ISO(addDays(TODAY,((8-TODAY.getDay())%7)||7)),value:0,vision:'',contractNo:'',stages:[],deliverables:[],tasks:[],meetings:[],invoices:[],docs:[],activity:[{d:TODAY_ISO,t:'Converted from lead '+l.id+'.'}],weeks:{}};DB.clients.push(c);l.cid=c.id;l.stage='Client onboarding';save();closeM();go('clients',{cid:c.id,tab:'overview'});toast('Client created from the lead. Upload the final proposal to build the plan.')};
+ACT.convertLead=id=>{const l=DB.leads.find(x=>x.id===id);const c={id:'c'+Date.now().toString(36),code:nextCode(),name:l.company,founder:l.founder,city:l.city,industry:'',pm:l.owner,status:'Onboarding',start:ISO(addDays(TODAY,((8-TODAY.getDay())%7)||7)),value:0,vision:'',contractNo:'',stages:[],deliverables:[],tasks:[],meetings:[],invoices:[],docs:[],activity:[{d:TODAY_ISO,t:'Converted from lead '+l.id+'.'}],weeks:{}};DB.clients.push(c);l.cid=c.id;l.stage='Client onboarding';save();closeM();go('clients',{cid:c.id,tab:'overview'});toast('Client created from the lead. Upload the final proposal to build the plan.')};
 
 /* ===== Clients ===== */
 PG.clients=()=>{
@@ -412,16 +413,20 @@ function normPlan(r){
  return{summary:String(r.summary||'').trim(),client:{name:String((r.client||{}).name||'New client'),founder:String((r.client||{}).founder||''),city:String((r.client||{}).city||''),industry:String((r.client||{}).industry||''),vision:String((r.client||{}).vision||'')},value:+r.valueExGst||0,stages:st,deliverables:dl,payments:pay,tasks}
 }
 ACT.intGo=()=>{
+ if(!INT||!INT.plan)return;
  const I=INT,P=I.plan;let c;
+ if(!String(P.client.name||'').trim()){toast('Enter the client name first');return}
+ if(P.payments.length&&Math.round(P.payments.reduce((a,p)=>a+(+p.pct||0),0))!==100){toast('The payment shares must add up to 100%. They add up to '+Math.round(P.payments.reduce((a,p)=>a+(+p.pct||0),0))+'% now.');return}
+ if(!P.tasks.length){toast('Add at least one task, or go back and read the proposal again');return}
  const stages=P.stages.map((s,i)=>({n:i+1,name:s.name,tag:s.tag,to:s.to}));
- if(I.target!=='new'&&C(I.target)){c=C(I.target)}else{const n=DB.clients.length+1;c={id:'c'+Date.now().toString(36),code:'GXL-C-'+String(n).padStart(4,'0'),pm:'Viraj Desai',status:'Active',docs:[],activity:[],meetings:[],weeks:{},invoices:[],tasks:[],contractNo:''};DB.clients.push(c)}
+ if(I.target!=='new'&&C(I.target)){c=C(I.target)}else{c={id:'c'+Date.now().toString(36),code:nextCode(),pm:'Viraj Desai',status:'Active',docs:[],activity:[],meetings:[],weeks:{},invoices:[],tasks:[],contractNo:''};DB.clients.push(c)}
  Object.assign(c,{name:P.client.name,founder:P.client.founder,city:P.client.city,industry:P.client.industry,vision:P.client.vision,value:P.value,start:I.start,status:'Active',stages,deliverables:P.deliverables.map(d=>({...d,desc:''}))});
- let k=0;const ids=DB.clients.flatMap(x=>x.tasks).map(t=>+t.id.slice(2));k=Math.max(0,...ids);
+ let k=0;const ids=DB.clients.flatMap(x=>x.tasks).map(t=>+((/(\d+)$/.exec(String(t.id))||[0,0])[1]));k=Math.max(0,...ids);
  c.tasks=P.tasks.map(t=>({id:'T-'+String(++k).padStart(3,'0'),title:t.title,stage:t.stage,deliv:t.deliv,owner:t.owner,who:t.owner==='Client'?(P.client.founder||'Client'):ME_NAME(),type:t.type,due:t.due,status:'backlog',evidence:'',answer:'',comments:[],desc:''}));
  c.tasks.filter(t=>t.due<=14).forEach(t=>t.status='week');
  c.invoices=P.payments.map((p,i)=>({id:'INV-'+String(c.id).slice(-3)+'-'+(i+1),ms:p.ms,pct:p.pct,base:Math.round(P.value*p.pct/100),date:i===0?I.start:null,due:i===0?addISO(I.start,7):null,paid:0,paidOn:null,ref:'',trig:p.trig,devs:p.devs}));
  c.docs.push({name:I.file||'Final proposal',kind:'Proposal',by:'GoXL',date:TODAY_ISO});
- DB.proposals.push({id:'P-'+(DB.proposals.length+1),cid:c.id,name:'Plan for '+c.name,value:P.value,status:'Accepted',sent:TODAY_ISO,file:I.file||'',imported:true});
+ DB.proposals.push({id:'P-'+nextNum(DB.proposals),cid:c.id,name:'Plan for '+c.name,value:P.value,status:'Accepted',sent:TODAY_ISO,file:I.file||'',imported:true});
  logA(c,'Final proposal uploaded. Project, '+c.stages.length+' stages, '+c.deliverables.length+' deliverables and '+c.tasks.length+' tasks created.');
  comm('Email',P.client.founder||P.client.name,'Welcome to GoXL: your engagement workspace (invitation link, no password sent)');
  save();INT=null;closeM();S.portal=false;S.page='clients';S.cid=c.id;S.tab='overview';render();toast('Project created. Client tasks are visible in the client portal.');
@@ -908,7 +913,7 @@ ACT.saveContract=()=>{let c=C($('#kc').value);const nn=$('#kn').value.trim(),no=
  if(!no){toast('Enter the contract number');return}
  if(!st||!en||en<st){toast('Enter a start date and an end date after it');return}
  if(DB.contracts.some(k=>k.no===no)){toast('That contract number is already used');return}
- if(!c){const n=DB.clients.length+1;c={id:'c'+Date.now().toString(36),code:'GXL-C-'+String(n).padStart(4,'0'),name:nn,founder:$('#kf').value.trim(),city:$('#kcity').value.trim(),industry:'',pm:ME_NAME(),status:'Active',start:st,value:val,vision:'',contractNo:no,stages:[],deliverables:[],tasks:[],meetings:[],invoices:[],docs:[],activity:[{d:TODAY_ISO,t:'Client added by hand with contract '+no+'.'}],weeks:{}};DB.clients.push(c)}
+ if(!c){c={id:'c'+Date.now().toString(36),code:nextCode(),name:nn,founder:$('#kf').value.trim(),city:$('#kcity').value.trim(),industry:'',pm:ME_NAME(),status:'Active',start:st,value:val,vision:'',contractNo:no,stages:[],deliverables:[],tasks:[],meetings:[],invoices:[],docs:[],activity:[{d:TODAY_ISO,t:'Client added by hand with contract '+no+'.'}],weeks:{}};DB.clients.push(c)}
  else{c.contractNo=no;if(val&&!c.value)c.value=val;logA(c,'Contract '+no+' recorded.')}
  const id='K-'+Date.now().toString(36).toUpperCase();
  DB.contracts.push({id,cid:c.id,no,status:$('#kst').value,start:st,end:en,file:$('#kfile').value.trim()||'Entered by hand',version:'v1',value:val||undefined});
@@ -1242,7 +1247,7 @@ function launchPortal(c){const L=c.lcc,bs=L.boards.map(b=>bStats(b)),tot=bs.redu
  return`<div class="grid g4" style="margin-bottom:14px"><div class="card kpi"><small>Launch progress</small><b>${pct(dn,tot)}%</b>${bar(pct(dn,tot))}<span>${dn} of ${tot} tasks</span></div><div class="card kpi"><small>Product launch</small><b style="font-size:17px">${L.dates.product?fdy(D0(L.dates.product)):'Not set'}</b></div><div class="card kpi"><small>Waiting for you</small><b>${mine.length}</b></div><div class="card kpi"><small>Gates</small><b style="font-size:16px">${(L.gdates||[]).map(g=>verdict(L,g.g)).filter(v=>v==='GO').length} of ${(L.gdates||[]).length} GO</b></div></div>
  <div class="grid g2"><div class="card"><h3>Your tasks</h3>${mine.slice(0,14).map(({b,t})=>`<div class="tk"><span class="ic">•</span><div style="flex:1"><b>${esc(t.t)}</b><div class="sm ${lAlert(t)==='OVERDUE'?'od':'faint'}">${esc(b.n)} · due ${t.d?fd(D0(t.d)):'–'}${lAlert(t)==='OVERDUE'?' · overdue':''}${t.dv?' · proof: '+esc(t.dv):''}</div></div><select class="inp" style="font-size:12.5px" onchange="ACT.pLccSt('${c.id}|${b.k}|${t.id}|'+this.value)" aria-label="Status"><option ${t.st==='Not Started'?'selected':''}>Not Started</option><option ${t.st==='In Progress'?'selected':''}>In Progress</option><option ${t.st==='Blocked'?'selected':''}>Blocked</option><option>Done</option></select></div>`).join('')||'<div class="empty">Nothing waiting for you.</div>'}</div>
  <div class="card"><h3>Go / No-Go gates</h3>${(L.gdates||[]).map(g=>{const v=verdict(L,g.g);return`<div class="row" style="justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line2)"><span class="sm">${esc(g.g)}<div class="faint">${g.d?fd(D0(g.d)):''}</div></span>${pill(v,gCol(v))}</div>`}).join('')}<h3 style="margin-top:14px">Departments</h3>${L.boards.map((b,i)=>`<div style="display:grid;grid-template-columns:130px 1fr 40px;gap:8px;align-items:center;font-size:12.5px;margin:4px 0"><span>${esc(b.n)}</span>${bar(bs[i].pc)}<b class="tnum" style="text-align:right">${bs[i].pc}%</b></div>`).join('')}</div></div>`}
-ACT.intLaunch=()=>{const I=INT,tg=I.target;let c;if(tg!=='new'&&C(tg)){c=C(tg)}else{const nm=($('#intn')?$('#intn').value:I.cname||'').trim();if(!nm){I.err='Enter the client name.';renderInt();return}const n=DB.clients.length+1;c={id:'c'+Date.now().toString(36),code:'GXL-C-'+String(n).padStart(4,'0'),name:nm,founder:'',city:'',industry:'',pm:'Viraj Desai',status:'Active',docs:[],activity:[],meetings:[],weeks:{},invoices:[],tasks:[],contractNo:'',stages:[],deliverables:[],value:0,vision:'',portal:[],support:[],deleted:[],rnote:'',sessions:[]};DB.clients.push(c)}
+ACT.intLaunch=()=>{const I=INT,tg=I.target;let c;if(tg!=='new'&&C(tg)){c=C(tg)}else{const nm=($('#intn')?$('#intn').value:I.cname||'').trim();if(!nm){I.err='Enter the client name.';renderInt();return}c={id:'c'+Date.now().toString(36),code:nextCode(),name:nm,founder:'',city:'',industry:'',pm:'Viraj Desai',status:'Active',docs:[],activity:[],meetings:[],weeks:{},invoices:[],tasks:[],contractNo:'',stages:[],deliverables:[],value:0,vision:'',portal:[],support:[],deleted:[],rnote:'',sessions:[]};DB.clients.push(c)}
  c.program='launch';if(!c.lcc)c.lcc=blankLCC();c.start=$('#ints')?$('#ints').value:c.start;logA(c,'Launch Command Center created from the agreement.');save();INT=null;closeM();S.page='clients';S.cid=c.id;S.tab='overview';render();toast('Launch Command Center ready. Add tasks to each board or paste your list from Excel.')};
 
 /* ===== v6: portal additions, email + WhatsApp hub, automation rules ===== */

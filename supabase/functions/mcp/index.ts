@@ -84,17 +84,24 @@ const tools: Tool[] = [
     run: async (sb, a) => {
       const cid = cap(a.client_id, 60), title = cap(a.title, 300);
       if (!title) throw new Error("Title is required");
-      const { data: all, error: e0 } = await sb.from("client_items").select("key").eq("kind", "task").like("key", "T-%");
+      // Task numbers run across all clients. Read the newest rows (a plain select stops at 1000 rows and could miss the highest
+      // number), and if someone else took the number a moment ago, move to the next one.
+      const { data: all, error: e0 } = await sb.from("client_items").select("key").eq("kind", "task").like("key", "T-%")
+        .order("seq", { ascending: false }).limit(1000);
       if (e0) throw e0;
       let m = 0; for (const r of all ?? []) m = Math.max(m, parseInt(String(r.key).slice(2)) || 0);
-      const id = "T-" + String(m + 1).padStart(3, "0");
-      const t = {
-        id, title, stage: 1, deliv: "", owner: a.owner === "Client" ? "Client" : "GoXL", who: cap(a.who, 80),
-        type: "action", priority: ["Low", "Medium", "High"].includes(a.priority) ? a.priority : "Medium",
-        due: Math.min(Math.max(+a.due_days || 10, 1), 1000), status: "week", evidence: "", answer: "",
-        comments: [{ by: "Claude (connector)", d: today(), text: "Created through the Claude connector." }], desc: cap(a.desc, 4000), files: [],
-      };
-      const { error } = await sb.from("client_items").insert({ client_id: cid, kind: "task", key: id, data: t });
+      let id = "", error: { code?: string; message: string } | null = null;
+      for (let tries = 0; tries < 5; tries++) {
+        id = "T-" + String(m + 1 + tries).padStart(3, "0");
+        const t = {
+          id, title, stage: 1, deliv: "", owner: a.owner === "Client" ? "Client" : "GoXL", who: cap(a.who, 80),
+          type: "action", priority: ["Low", "Medium", "High"].includes(a.priority) ? a.priority : "Medium",
+          due: Math.min(Math.max(+a.due_days || 10, 1), 1000), status: "week", evidence: "", answer: "",
+          comments: [{ by: "Claude (connector)", d: today(), text: "Created through the Claude connector." }], desc: cap(a.desc, 4000), files: [],
+        };
+        ({ error } = await sb.from("client_items").insert({ client_id: cid, kind: "task", key: id, data: t }));
+        if (!error || error.code !== "23505") break;
+      }
       if (error) throw error; return { created: id, title };
     },
   },

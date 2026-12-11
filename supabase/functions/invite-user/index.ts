@@ -53,7 +53,7 @@ Deno.serve(async (req) => {
     }
   }
 
-  const { data: dup } = await admin.from("profiles").select("id").ilike("email", email).maybeSingle();
+  const { data: dup } = await admin.from("profiles").select("id").eq("email", email).maybeSingle();   // emails are stored lower-case; ilike would treat _ and % as wildcards
   if (dup) return json(req, { error: "exists", message: "That email already has a login" }, 409);
 
   let userId: string | undefined;

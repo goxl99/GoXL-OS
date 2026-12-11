@@ -37,6 +37,6 @@ export function createClient(url, key, opts) {
   return {
     from: t => new Q(t),
     auth: { getUser: async () => ({ data: { user: user ? { id: user.id } : null } }) },
-    rpc: async (fn, args) => ({ data: user ? (user.perms || {})[fn + ':' + args.page] === true : null }),
+    rpc: async (fn, args) => fn === 'notify_secret_ok' ? { data: !!args.s && args.s === globalThis.__notifySecret } : ({ data: user ? (user.perms || {})[fn + ':' + args.page] === true : null }),
   };
 }

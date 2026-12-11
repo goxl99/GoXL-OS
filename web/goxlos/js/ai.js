@@ -19,6 +19,12 @@
     } finally { URL.revokeObjectURL(url); }
   }
 
+  async function toPdf(file) {
+    var buf = new Uint8Array(await file.arrayBuffer()), bin = '';
+    for (var i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+    return { media_type: 'application/pdf', data: btoa(bin) };
+  }
+
   async function call(body) {
     var cfg = GXStore.cfg, sess = await GXStore.sb.auth.getSession();
     var token = sess.data && sess.data.session && sess.data.session.access_token;
@@ -48,7 +54,9 @@
     opts = opts || {};
     var images = [];
     for (var i = 0; i < (opts.images || []).length; i++) images.push(await toImage(opts.images[i]));
-    var r = await call({ prompt: String(prompt), tier: opts.modelTier, feature: opts.feature, json: true, images: images });
+    var documents = [];
+    for (var j = 0; j < (opts.pdfs || []).length; j++) documents.push(await toPdf(opts.pdfs[j]));
+    var r = await call({ prompt: String(prompt), tier: opts.modelTier, feature: opts.feature, json: true, images: images, documents: documents, max_tokens: opts.maxTokens });
     return r.json;
   };
   sample.limits = async function () { return { images: true }; };

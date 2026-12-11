@@ -355,9 +355,10 @@ function renderInt(){
  let b='';
  if(I.step===1){
   const targets=DB.clients.filter(c=>!c.stages.length);
-  b=`<h2>Upload the final proposal</h2>${stepbar}<p class="muted sm">Upload the PDF for your records, and paste its text so Claude can read it. A browser cannot read PDF text here, so the paste step is needed in this preview. The full build reads the PDF itself.</p>
+  b=`<h2>Upload the final proposal</h2>${stepbar}<p class="muted sm">Choose the final proposal PDF. Claude reads it directly, writes a short summary and drafts the plan for you to check. No copying and pasting needed. For a Word file, paste its text below instead.</p>
   <label class="f">Final proposal file<input type="file" id="intf" accept=".pdf,.docx,.doc"></label>
-  <label class="f">Proposal text <textarea id="intt" style="min-height:170px" placeholder="Paste the text of the final proposal">${esc(I.text)}</textarea></label>
+  <div id="intfs" class="sm ${I.pdf?'':'faint'}" style="margin:-4px 0 10px">${I.pdf?'Claude will read this PDF: '+esc(I.pdf.name)+' ('+Math.max(1,Math.round(I.pdf.size/1024))+' KB)':I.file?esc(I.file)+' (Word or other file: paste its text below)':'No file chosen. You can also paste the text below.'}</div>
+  <label class="f">Proposal text (only needed if you have no PDF) <textarea id="intt" style="min-height:${I.pdf?70:170}px" placeholder="Paste the text of the final proposal">${esc(I.text)}</textarea></label>
   <div class="row" style="margin-bottom:10px"><button class="btn sm" data-a="intSample">Use the Aspire proposal summary as sample text</button></div>
   <div class="grid g2"><label class="f">Applies to<select id="intc" data-chg="int" data-v="target"><option value="new" ${I.target==='new'?'selected':''}>A new client (Claude reads the name from the proposal)</option>${targets.map(c=>`<option value="${c.id}" ${I.target===c.id?'selected':''}>${esc(c.name)} (no plan yet)</option>`).join('')}</select></label><label class="f">Project start date<input type="date" id="ints" value="${I.start}"></label></div>
   ${(()=>{const g=I.prog||(/launch|0\s*to\s*1|go-?live/i.test(I.text)&&!/growth/i.test(I.text)?'launch':'growth');I.prog=g;return`<div class="card" style="background:#F4FBF7;margin-bottom:10px"><b class="sm">Which program does this agreement cover?</b><div class="row" style="margin-top:6px"><label class="row" style="cursor:pointer"><input type="radio" name="intp" ${g==='growth'?'checked':''} onchange="INT.prog='growth';renderInt()"> <span><b>Growth Command Center</b><div class="faint sm">1 to 10 and beyond: stages, deliverables, payments</div></span></label><label class="row" style="cursor:pointer"><input type="radio" name="intp" ${g==='launch'?'checked':''} onchange="INT.prog='launch';renderInt()"> <span><b>Launch Command Center</b><div class="faint sm">0 to 1: department boards, gates, launch day</div></span></label></div>${g==='launch'&&I.target==='new'?`<label class="f" style="margin-top:8px">Client name<input id="intn" value="${esc(I.cname||'')}" onchange="INT.cname=this.value"></label>`:''}</div>`})()}
@@ -367,6 +368,7 @@ function renderInt(){
  if(I.step===2){
   const P=I.plan,nG=P.tasks.filter(t=>t.owner==='GoXL').length,nC=P.tasks.length-nG;
   b=`<h2>Review the plan</h2>${stepbar}<p class="muted sm">Claude drafted this from the proposal. Change anything. The owner column decides who sees the task: GoXL tasks stay internal; client tasks appear in the client portal, where the client uploads, answers or approves, and marks them completed.</p>
+  ${P.summary?`<div class="card" style="background:#F4FBF7;margin-bottom:12px"><b class="sm">Summary of the proposal</b><p class="sm" style="margin:6px 0 0">${esc(P.summary)}</p></div>`:''}
   <div class="grid g3"><label class="f">Client name<input data-chg="int" data-v="plan.client.name" value="${esc(P.client.name)}"></label><label class="f">Founder<input data-chg="int" data-v="plan.client.founder" value="${esc(P.client.founder)}"></label><label class="f">Value excl. GST (₹)<input type="number" data-chg="int" data-v="plan.value" value="${P.value}"></label></div>
   <h4 style="margin:6px 0">Stages</h4><div class="tw"><table><thead><tr><th>#</th><th>Name</th><th>Type</th><th>Ends on day</th></tr></thead><tbody>${P.stages.map((s,i)=>`<tr><td>${i+1}</td><td><input class="inp" style="width:100%" data-chg="int" data-v="plan.stages.${i}.name" value="${esc(s.name)}"></td><td><input class="inp" style="width:110px" data-chg="int" data-v="plan.stages.${i}.tag" value="${esc(s.tag)}"></td><td><input class="inp" style="width:70px" type="number" data-chg="int" data-v="plan.stages.${i}.to" value="${s.to}"></td></tr>`).join('')}</tbody></table></div>
   <h4 style="margin:12px 0 6px">Payment milestones</h4><div class="tw"><table><thead><tr><th>Milestone</th><th>Share %</th><th>Raised when</th></tr></thead><tbody>${P.payments.map((p,i)=>`<tr><td>${esc(p.ms)}</td><td><input class="inp" style="width:70px" type="number" data-chg="int" data-v="plan.payments.${i}.pct" value="${p.pct}"></td><td class="sm">${esc(p.trig||'On start')}${p.devs&&p.devs.length?' ('+p.devs.join(', ')+')':''}</td></tr>`).join('')}</tbody></table></div>
@@ -376,7 +378,7 @@ function renderInt(){
   <div class="row" style="margin-top:12px"><button class="btn" data-a="intAdd">+ Add task</button><div class="sp"></div><button class="btn" data-a="intBack">Back</button><button class="btn pri" data-a="intGo">Create the project</button></div>`;
  }
  modal(b,true);
- if(I.step===1){const f=$('#intf');if(f)f.onchange=()=>{I.file=f.files[0]?f.files[0].name:''};}
+ if(I.step===1){const f=$('#intf');if(f)f.onchange=()=>{const x=f.files[0];I.file=x?x.name:'';I.pdf=null;const st=$('#intfs');if(x&&/\.pdf$/i.test(x.name)){if(x.size>6*1024*1024){I.err='That PDF is over 6 MB. Export a smaller copy, or paste its text.';renderInt();return}I.pdf=x;I.err=''}if(st){st.className='sm'+(x?'':' faint');st.textContent=I.pdf?'Claude will read this PDF: '+x.name+' ('+Math.max(1,Math.round(x.size/1024))+' KB)':x?x.name+' (Word or other file: paste its text below)':'No file chosen. You can also paste the text below.'}};}
 }
 ACT.intSample=()=>{INT.text=ASPIRE_TEXT;INT.file=INT.file||'GoXL_Proposal_Aspire_Packaging_2_1.pdf';renderInt()};
 ACT.intBack=()=>{INT.step=1;renderInt()};
@@ -384,20 +386,20 @@ ACT.intDel=i=>{INT.plan.tasks.splice(+i,1);renderInt()};
 ACT.intAdd=()=>{INT.plan.tasks.push({title:'New task',stage:1,deliv:'',owner:'GoXL',type:'action',due:10});renderInt();setTimeout(()=>{const m=$('#md .tw:last-of-type');if(m)m.scrollTop=m.scrollHeight},0)};
 ACT.intExtract=async()=>{
  const I=INT;I.text=$('#intt').value;I.start=$('#ints').value||I.start;I.target=$('#intc').value;
- if(I.text.trim().length<80){I.err='Paste the proposal text first (at least a few lines).';renderInt();return}
+ if(!I.pdf&&I.text.trim().length<80){I.err=I.file?'Claude can read PDF files directly. For this file type, paste the proposal text first (at least a few lines).':'Choose the proposal PDF, or paste its text (at least a few lines).';renderInt();return}
  I.err='';I.busy=true;renderInt();
  try{
-  const r=await aiJSON(`You turn a consulting proposal into a project plan. Read the proposal text and return ONLY valid JSON, no commentary:
-{"client":{"name":string,"founder":string,"city":string,"industry":string,"vision":string},"valueExGst":number,
+  const r=await aiJSON(`You turn a consulting proposal into a project plan. Read the proposal (the attached PDF and/or the text below) and return ONLY valid JSON, no commentary:
+{"summary":string,"client":{"name":string,"founder":string,"city":string,"industry":string,"vision":string},"valueExGst":number,
 "stages":[{"name":string,"tag":string,"endDay":number}],
 "deliverables":[{"id":string,"name":string,"stage":number,"dueDay":number}],
 "payments":[{"milestone":string,"pct":number,"trigger":string,"deliverableIds":[string]}],
 "tasks":[{"title":string,"stage":number,"deliverableId":string,"owner":"GoXL"|"Client","type":"action"|"upload"|"info"|"approve","dueDay":number}]}
-Rules: use only facts in the proposal; never invent amounts or dates. Stage endDay is cumulative day number. Make 25 to 45 tasks. Include GoXL work for each stage and, for each deliverable, a client "approve" task. Include every document, list or input the client must share as a client task with type "upload" or "info", with early due days in stage 1. Each task's deliverableId must exist in deliverables. tag is a one-word type such as Diagnose, Define or Deliver. Payments' pct must sum to 100.
-PROPOSAL:
-${I.text.slice(0,9000)}`,'plan');
+Rules: summary is 3 to 5 plain sentences for the GoXL founder: who the client is, the goal, how long the work runs, the fee, and what the client must provide. Use only facts in the proposal; never invent amounts or dates. Stage endDay is cumulative day number. Make 25 to 45 tasks. Include GoXL work for each stage and, for each deliverable, a client "approve" task. Include every document, list or input the client must share as a client task with type "upload" or "info", with early due days in stage 1. Each task's deliverableId must exist in deliverables. tag is a one-word type such as Diagnose, Define or Deliver. Payments' pct must sum to 100.
+PROPOSAL TEXT${I.pdf?' (optional, the PDF is attached)':''}:
+${I.text.slice(0,30000)}`,'plan',{pdfs:I.pdf?[I.pdf]:[],maxTokens:8000});
   I.plan=normPlan(r);I.step=2;
- }catch(e){I.err=e&&e.message==='na'?(window.GX_DEMO?'GoXL Intelligence is not connected in demo mode.':'GoXL Intelligence is not available right now.'):'Claude could not read that proposal ('+(e.message||'error')+'). Try again, or check the pasted text.'}
+ }catch(e){I.err=e&&e.message==='na'?(window.GX_DEMO?'GoXL Intelligence is not connected in demo mode.':'GoXL Intelligence is not available right now.'):'Claude could not read that proposal ('+(e.message||'error')+'). Try again, or paste the text instead.'}
  I.busy=false;renderInt();
 };
 function normPlan(r){
@@ -407,7 +409,7 @@ function normPlan(r){
  const ids=new Set(dl.map(d=>d.id));
  const tasks=(r.tasks||[]).map(t=>({title:String(t.title),stage:Math.min(Math.max(+t.stage||1,1),st.length),deliv:ids.has(t.deliverableId)?t.deliverableId:'',owner:t.owner==='Client'?'Client':'GoXL',type:TYPES[t.type]?t.type:'action',due:+t.dueDay||10}));
  const pay=(r.payments||[]).map(p=>({ms:String(p.milestone),pct:+p.pct||0,trig:String(p.trigger||''),devs:(p.deliverableIds||[]).filter(x=>ids.has(x))}));
- return{client:{name:String((r.client||{}).name||'New client'),founder:String((r.client||{}).founder||''),city:String((r.client||{}).city||''),industry:String((r.client||{}).industry||''),vision:String((r.client||{}).vision||'')},value:+r.valueExGst||0,stages:st,deliverables:dl,payments:pay,tasks}
+ return{summary:String(r.summary||'').trim(),client:{name:String((r.client||{}).name||'New client'),founder:String((r.client||{}).founder||''),city:String((r.client||{}).city||''),industry:String((r.client||{}).industry||''),vision:String((r.client||{}).vision||'')},value:+r.valueExGst||0,stages:st,deliverables:dl,payments:pay,tasks}
 }
 ACT.intGo=()=>{
  const I=INT,P=I.plan;let c;
@@ -431,7 +433,7 @@ let SAMPLE;
 async function getSample(){if(SAMPLE)return SAMPLE;try{const s=window.claude&&window.claude.use?await Promise.race([window.claude.use('sample'),new Promise(r=>setTimeout(()=>r(null),8000))]):null;if(s)SAMPLE=s;return s}catch(e){return null}}
 const gate=f=>{if(f&&DB.ai&&DB.ai.features[f]===false)throw new Error('off')};
 const logAI=(f,st,t0)=>{DB.ai.log.unshift({t:new Date().toTimeString().slice(0,5),f:f||'other',st,ms:Date.now()-t0,tier:DB.ai.tier});DB.ai.log=DB.ai.log.slice(0,30)};
-async function aiJSON(p,f){gate(f);const s=await getSample();if(!s)throw new Error('na');const t0=Date.now(),o={modelTier:DB.ai.tier,feature:f};try{let r;if(typeof s.json==='function')r=await s.json(p,o);else{const x=await s(p,o);r=JSON.parse(String(x.text).replace(/```json|```/g,'').trim())}logAI(f,'ok',t0);return r}catch(e){logAI(f,'error',t0);throw e}}
+async function aiJSON(p,f,x){gate(f);const s=await getSample();if(!s)throw new Error('na');const t0=Date.now(),o=Object.assign({modelTier:DB.ai.tier,feature:f},x||{});try{let r;if(typeof s.json==='function')r=await s.json(p,o);else{const x=await s(p,o);r=JSON.parse(String(x.text).replace(/```json|```/g,'').trim())}logAI(f,'ok',t0);return r}catch(e){logAI(f,'error',t0);throw e}}
 async function aiText(p,onText,f){gate(f);const s=await getSample();if(!s)throw new Error('na');const t0=Date.now();try{const r=await s(p,{cache:false,modelTier:DB.ai.tier,feature:f,onText:onText?x=>onText(x.text):undefined});logAI(f,'ok',t0);return r.text}catch(e){logAI(f,'error',t0);throw e}}
 const aiErr=e=>e&&e.message==='off'?'This AI feature is switched off. Turn it on in Integrations, AI plugin.':e&&e.message==='na'?(window.GX_DEMO?'GoXL Intelligence is not connected in demo mode.':'GoXL Intelligence is not available right now.'):e&&e.code==='rate_limited'?'Too many requests. Wait a few minutes and try again.':e&&e.code==='not_configured'?'GoXL Intelligence is not set up yet. Ask your admin to add the Claude key.':e&&e.code==='feature_off'?'This AI feature is switched off. Turn it on in Integrations, AI plugin.':'Claude could not finish ('+((e&&(e.message||e.code))||'error')+').';
 

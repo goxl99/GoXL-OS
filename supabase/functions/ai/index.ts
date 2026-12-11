@@ -12,6 +12,8 @@ const HOURLY_LIMIT = Number(Deno.env.get("AI_HOURLY_LIMIT") ?? "120");
 const MAX_PROMPT_CHARS = 400_000;
 const MAX_IMAGES = 4;
 const MAX_IMAGE_B64 = 7_000_000; // about 5 MB of image
+const MAX_DOCS = 2;
+const MAX_DOC_B64 = 9_000_000; // about 6.5 MB of PDF
 const MEDIA = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 
 Deno.serve(async (req) => {
@@ -51,6 +53,14 @@ Deno.serve(async (req) => {
     }
   }
 
+  const docs = Array.isArray(body?.documents) ? body.documents : [];
+  if (docs.length > MAX_DOCS) return json(req, { error: "too_many_documents" }, 400);
+  for (const d of docs) {
+    if (d?.media_type !== "application/pdf" || typeof d?.data !== "string" || d.data.length > MAX_DOC_B64) {
+      return json(req, { error: "bad_document" }, 400);
+    }
+  }
+
   // 3. Feature switch (Integrations > AI plugin) and rate limit.
   const { data: ai } = await admin.from("settings").select("data").eq("key", "ai").maybeSingle();
   if (ai?.data?.features && ai.data.features[feature] === false) return json(req, { error: "feature_off" }, 403);
@@ -65,6 +75,7 @@ Deno.serve(async (req) => {
   const content: unknown[] = images.map((im: any) => ({
     type: "image", source: { type: "base64", media_type: im.media_type, data: im.data },
   }));
+  for (const d of docs) content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: d.data } });
   content.push({ type: "text", text: prompt });
   const system = typeof body?.system === "string" ? body.system.slice(0, 20_000) : undefined;
   const ctrl = new AbortController();

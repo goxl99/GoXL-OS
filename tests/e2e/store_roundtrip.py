@@ -9,13 +9,14 @@ FAKE = r"""
 (() => {
   const tables = { clients: [], client_items: [], org_items: [], settings: [], profiles: [] };
   const pk = { clients: ['id'], client_items: ['client_id','kind','key'], org_items: ['kind','key'], settings: ['key'], profiles: ['id'] };
-  let seq = 0; const calls = [];
+  let seq = 0, clk = 0; const calls = []; const stamp = () => new Date(1.8e12 + (++clk) * 1000).toISOString();
   const same = (a, b, cols) => cols.every(c => a[c] === b[c]);
   function builder(name) {
     const st = { op: 'select', filters: [], rows: null, patch: null, onConflict: null, order: null, range: null, like: null };
     const api = {
-      select() { return api; },
-      order(c) { st.order = c; return api; },
+      select(_c, o) { if (o && o.count) st.count = true; return api; },
+      limit(n) { st.lim = n; return api; },
+      order(c, o) { if (c === 'updated_at') st.ordU = !(o && o.ascending === false); else st.order = c; return api; },
       range(a, b) { st.range = [a, b]; return api; },
       eq(c, v) { st.filters.push(r => r[c] === v); return api; },
       in(c, vs) { st.filters.push(r => vs.includes(r[c])); return api; },
@@ -34,19 +35,24 @@ FAKE = r"""
       if (st.op === 'select') {
         let rows = hit().slice();
         if (st.order === 'seq') rows.sort((a, b) => a.seq - b.seq);
+        const total = rows.length;
+        if (st.ordU !== undefined) rows.sort((a, b) => String(a.updated_at || '').localeCompare(String(b.updated_at || '')) * (st.ordU ? 1 : -1));
         if (st.range) rows = rows.slice(st.range[0], st.range[1] + 1);
-        return { data: JSON.parse(JSON.stringify(rows)), error: null };
+        if (st.lim) rows = rows.slice(0, st.lim);
+        const out = { data: JSON.parse(JSON.stringify(rows)), error: null };
+        if (st.count) out.count = total;
+        return out;
       }
       if (st.op === 'insert') {
         for (const r of st.rows) if (t.some(x => same(x, r, pk[name]))) return { error: { code: '23505', message: 'duplicate key' } };
-        st.rows.forEach(r => t.push({ ...JSON.parse(JSON.stringify(r)), seq: ++seq }));
+        st.rows.forEach(r => t.push({ ...JSON.parse(JSON.stringify(r)), seq: ++seq, updated_at: stamp() }));
         return { error: null };
       }
       if (st.op === 'upsert') {
-        st.rows.forEach(r => { const i = t.findIndex(x => same(x, r, pk[name])); const c = JSON.parse(JSON.stringify(r)); if (i >= 0) t[i] = { ...t[i], ...c }; else t.push({ ...c, seq: ++seq }); });
+        st.rows.forEach(r => { const i = t.findIndex(x => same(x, r, pk[name])); const c = JSON.parse(JSON.stringify(r)); if (i >= 0) t[i] = { ...t[i], ...c, updated_at: stamp() }; else t.push({ ...c, seq: ++seq, updated_at: stamp() }); });
         return { error: null };
       }
-      if (st.op === 'update') { hit().forEach(r => Object.assign(r, JSON.parse(JSON.stringify(st.patch)))); return { error: null }; }
+      if (st.op === 'update') { hit().forEach(r => Object.assign(r, JSON.parse(JSON.stringify(st.patch)), { updated_at: stamp() })); return { error: null }; }
       if (st.op === 'delete') { const h = new Set(hit()); tables[name] = t.filter(r => !h.has(r)); return { error: null }; }
     }
     return api;
@@ -112,9 +118,12 @@ with sync_playwright() as p:
       // 5. refresh picks up someone else's change
       let remote = null; GXStore.onRemote = (d) => { remote = d; };
       const row = F.tables.client_items.find(r => r.kind === 'task' && r.key === 'T-002' && r.client_id === D.clients[0].id);
-      row.data = { ...row.data, title: 'Edited elsewhere' };
+      row.data = { ...row.data, title: 'Edited elsewhere' }; row.updated_at = '2999-01-01T00:00:00Z';   // the database trigger does this on every real edit
       await GXStore.refresh(false);
       ok('refresh sees remote edit', remote && remote.clients[0].tasks.find(x => x.id === 'T-002').title === 'Edited elsewhere');
+      { const keep = remote; remote = null; F.calls.length = 0; await GXStore.refresh(false);
+        ok('idle refresh costs only five small change checks and downloads nothing', remote === null && F.calls.length === 5 && F.calls.every(c => c.op === 'select'), JSON.stringify(F.calls.slice(0, 7)));
+        remote = keep; }
       // 6. portal mode: only allowed writes
       GXStore.setMe({ isClient: true });
       const P = remote; F.calls.length = 0;
@@ -138,6 +147,13 @@ with sync_playwright() as p:
       ok('failed save is retried, not lost', true);
       await new Promise(r => setTimeout(r, 4500));
       ok('retry delivered the edit', F.tables.client_items.find(r => r.kind === 'task' && r.client_id === D3.clients[0].id && r.key === D3.clients[0].tasks[0].id).data.title === 'offline edit');
+      { // more than one page (1000 rows) loads completely, in order, with no repeats
+        const cid = D3.clients[0].id, before = F.tables.client_items.length;
+        for (let i = 0; i < 2600; i++) F.tables.client_items.push({ client_id: cid, kind: 'activity', key: 'bulk-' + i, data: { d: '2026-12-01', t: 'bulk ' + i, _k: 'bulk-' + i }, seq: 500000 + i });
+        const D4 = await GXStore.load();
+        const bulk = D4.clients[0].activity.filter(a => /^bulk /.test(a.t));
+        ok('3,600+ rows load across pages with none missing or repeated', bulk.length === 2600 && new Set(bulk.map(a => a.t)).size === 2600 && F.tables.client_items.length === before + 2600, bulk.length);
+      }
       return out;
     } catch (e) { return { 'EXCEPTION': false, 'EXCEPTION (detail)': (e && (e.message || JSON.stringify(e))) + ' | ' + (e && e.stack || '').slice(0,300) }; } }""")
     fails = {k: v for k, v in res.items() if v is False}

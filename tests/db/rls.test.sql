@@ -351,6 +351,31 @@ select t.logout();
 commit;
 select t.check(public.item_page('ttask')='tasks', 'team tasks follow the Tasks page permission');
 
+-- ---- RLS speed helpers (readable_kinds / writable_kinds) ----
+select t.check((select bool_and(public.item_page(k) is not null) from unnest(public.item_kinds()) k), 'every listed record kind maps to a page');
+select t.check((select count(*) from pg_constraint where conname='org_items_kind_check' and pg_get_constraintdef(oid) ~ 'ttask') = 1, 'org_items kind check includes team tasks');
+begin;
+select t.login('00000000-0000-0000-0000-00000000000a');
+select t.check(cardinality(public.readable_kinds()) = cardinality(public.item_kinds()), 'Super Admin can read every record kind');
+select t.check(cardinality(public.writable_kinds()) = cardinality(public.item_kinds()), 'Super Admin can change every record kind');
+select t.logout();
+commit;
+begin;
+select t.login('00000000-0000-0000-0000-00000000000d');
+select t.check(not ('meeting' = any (public.readable_kinds())) and 'invoice' = any (public.writable_kinds()), 'Finance reads no meetings but changes invoices');
+select t.logout();
+commit;
+begin;
+select t.login('00000000-0000-0000-0000-00000000000e');
+select t.check(cardinality(public.readable_kinds()) = 0 and cardinality(public.writable_kinds()) = 0, 'a client login has no staff record kinds');
+select t.logout();
+commit;
+begin;
+select t.login('00000000-0000-0000-0000-000000000010');
+select t.check(cardinality(public.readable_kinds()) = 0, 'a disabled login reads no record kinds');
+select t.logout();
+commit;
+
 -- ---- ordering ----
 select t.check((select array_agg(key order by seq) from client_items where client_id='cA' and kind='invoice')=array['INV-001','INV-002'], 'seq preserves insertion order');
 

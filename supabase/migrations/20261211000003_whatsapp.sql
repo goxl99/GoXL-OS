@@ -22,7 +22,7 @@ alter table public.whatsapp_messages enable row level security;
 revoke all on public.whatsapp_messages from anon, authenticated;
 revoke all on sequence public.whatsapp_messages_id_seq from anon, authenticated;
 grant select on public.whatsapp_messages to authenticated;
-create policy whatsapp_read on public.whatsapp_messages for select to authenticated using (public.can_read('communication'));
+create policy whatsapp_read on public.whatsapp_messages for select to authenticated using ((select public.can_read('communication')));
 
 -- Opening a conversation marks its incoming messages as read. The only change a logged-in person can make here.
 create or replace function public.wa_mark_read(p_wa text) returns void

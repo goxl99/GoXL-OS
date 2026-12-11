@@ -4,12 +4,12 @@
   const tables = JSON.parse(JSON.stringify(seed));
   const users = window.__FAKE_USERS || {};              // email -> { id, password }
   const pk = { clients: ['id'], client_items: ['client_id','kind','key'], org_items: ['kind','key'], settings: ['key'], profiles: ['id'] };
-  let seq = 1000, session = null; const calls = [];
+  let seq = 1000, clk = 0, session = null; const stamp = () => new Date(1.8e12 + (++clk) * 1000).toISOString(); const calls = [];
   try { session = JSON.parse(sessionStorage.getItem('fake-session')); } catch (e) {}
   function builder(name) {
     const st = { op: 'select', filters: [], rows: null, patch: null, single: false };
     const api = {
-      select(_c, o) { if (o && o.head) st.head = true; return api; }, order() { return api; }, limit() { return api; }, is(c, v) { st.filters.push(r => v === null ? r[c] == null : r[c] === v); return api; }, range(a, b) { st.range = [a, b]; return api; },
+      select(_c, o) { if (o && o.head) st.head = true; if (o && o.count) st.count = true; return api; }, order(c, o) { if (c === 'updated_at') st.ord = !(o && o.ascending === false); return api; }, limit(n) { st.lim = n; return api; }, is(c, v) { st.filters.push(r => v === null ? r[c] == null : r[c] === v); return api; }, range(a, b) { st.range = [a, b]; return api; },
       eq(c, v) { st.filters.push(r => r[c] === v); return api; },
       in(c, vs) { st.filters.push(r => vs.includes(r[c])); return api; },
       like() { return api; },
@@ -26,13 +26,18 @@
       calls.push({ table: name, op: st.op });
       if (st.op === 'select') {
         let rows = JSON.parse(JSON.stringify(hit()));
+        const total = rows.length;
+        if (st.ord !== undefined) rows.sort((a, b) => String(a.updated_at || '').localeCompare(String(b.updated_at || '')) * (st.ord ? 1 : -1));
         if (st.range) rows = rows.slice(st.range[0], st.range[1] + 1);
-        if (st.head) return { data: null, count: rows.length, error: null };
-        return { data: st.single ? (rows[0] || null) : rows, error: null };
+        if (st.lim) rows = rows.slice(0, st.lim);
+        if (st.head) return { data: null, count: total, error: null };
+        const out = { data: st.single ? (rows[0] || null) : rows, error: null };
+        if (st.count) out.count = total;
+        return out;
       }
-      if (st.op === 'insert') { st.rows.forEach(r => t.push({ ...JSON.parse(JSON.stringify(r)), seq: ++seq })); return { error: null }; }
-      if (st.op === 'upsert') { st.rows.forEach(r => { const i = t.findIndex(x => pk[name].every(c => x[c] === r[c])); const c = JSON.parse(JSON.stringify(r)); if (i >= 0) t[i] = { ...t[i], ...c }; else t.push({ ...c, seq: ++seq }); }); return { error: null }; }
-      if (st.op === 'update') { hit().forEach(r => Object.assign(r, JSON.parse(JSON.stringify(st.patch)))); return { error: null }; }
+      if (st.op === 'insert') { st.rows.forEach(r => t.push({ ...JSON.parse(JSON.stringify(r)), seq: ++seq, updated_at: stamp() })); return { error: null }; }
+      if (st.op === 'upsert') { st.rows.forEach(r => { const i = t.findIndex(x => pk[name].every(c => x[c] === r[c])); const c = JSON.parse(JSON.stringify(r)); if (i >= 0) t[i] = { ...t[i], ...c, updated_at: stamp() }; else t.push({ ...c, seq: ++seq, updated_at: stamp() }); }); return { error: null }; }
+      if (st.op === 'update') { hit().forEach(r => Object.assign(r, JSON.parse(JSON.stringify(st.patch)), { updated_at: stamp() })); return { error: null }; }
       if (st.op === 'delete') { const h = new Set(hit()); tables[name] = t.filter(r => !h.has(r)); return { error: null }; }
     }
     return api;

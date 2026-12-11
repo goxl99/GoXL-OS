@@ -23,7 +23,7 @@
   var LOCAL_KEY = 'goxl-os-demo-v1';
 
   var sb = null, cfg = null, ME = null, mode = 'local';
-  var SNAP = new Map(), LAST_DB = null, timer = null, flushing = Promise.resolve(), dirty = false;
+  var FP = null, SNAP = new Map(), LAST_DB = null, timer = null, flushing = Promise.resolve(), dirty = false;
   var onStatus = function () {}, onRemote = function () {}, normalize = function (D) { return D; };
 
   function uid() {
@@ -125,17 +125,53 @@
 
   /* ---------- Supabase reads ---------- */
 
+  // Reads a whole table, 1000 rows per request (the server's cap). The first page also returns the total, so the
+  // remaining pages are fetched in parallel (6 at a time) instead of one after another. Orders must be unique
+  // (a tie-breaker is added by the callers) or rows could repeat or go missing between pages.
   async function fetchAll(table, build) {
-    var out = [], from = 0, size = 1000;
-    for (;;) {
-      var q = build(sb.from(table).select('*')).range(from, from + size - 1);
-      var res = await q;
-      if (res.error) throw res.error;
-      out = out.concat(res.data);
-      if (res.data.length < size) break;
-      from += size;
+    var size = 1000;
+    var first = await build(sb.from(table).select('*', { count: 'exact' })).range(0, size - 1);
+    if (first.error) throw first.error;
+    var out = first.data || [];
+    if (out.length < size) return out;
+    var total = typeof first.count === 'number' ? first.count : null;
+    if (total === null) {                       // no total available: walk the pages one by one
+      for (var from = size; ; from += size) {
+        var r = await build(sb.from(table).select('*')).range(from, from + size - 1);
+        if (r.error) throw r.error;
+        out = out.concat(r.data);
+        if (r.data.length < size) break;
+      }
+      return out;
+    }
+    var starts = [];
+    for (var f = size; f < total; f += size) starts.push(f);
+    for (var i = 0; i < starts.length; i += 6) {
+      var batch = await Promise.all(starts.slice(i, i + 6).map(function (a) {
+        return build(sb.from(table).select('*')).range(a, a + size - 1);
+      }));
+      for (var j = 0; j < batch.length; j++) {
+        if (batch[j].error) throw batch[j].error;
+        out = out.concat(batch[j].data);
+      }
     }
     return out;
+  }
+
+  // A tiny "has anything changed?" check: row count and newest change time of each table. Costs five small requests
+  // instead of re-downloading everything, so polling stays cheap with hundreds of people signed in.
+  async function fingerprint() {
+    var tables = ['clients', 'client_items', 'org_items', 'settings', 'profiles'];
+    var rs = await Promise.all(tables.map(function (t) {
+      return sb.from(t).select('updated_at', { count: 'exact' }).order('updated_at', { ascending: false }).limit(1);
+    }));
+    var parts = [];
+    for (var i = 0; i < rs.length; i++) {
+      if (rs[i].error) return null;
+      var row = (rs[i].data || [])[0];
+      parts.push(tables[i] + ':' + rs[i].count + ':' + (row ? row.updated_at : ''));
+    }
+    return parts.join('|');
   }
 
   async function loadAll() {
@@ -144,7 +180,7 @@
       fetchAll('client_items', function (q) { return q.order('seq'); }),
       fetchAll('org_items', function (q) { return q.order('seq'); }),
       fetchAll('settings', function (q) { return q.order('key'); }),
-      fetchAll('profiles', function (q) { return q.order('created_at'); })
+      fetchAll('profiles', function (q) { return q.order('created_at').order('id'); })
     ]);
     var D = buildDB({ clients: rs[0], items: rs[1], org: rs[2], settings: rs[3], profiles: rs[4] });
     return D;
@@ -338,10 +374,18 @@
   async function refresh(force) {
     if (mode === 'local' || !sb) return;
     try {
+      var fp = null;
+      if (!force) {
+        fp = await fingerprint().catch(function () { return null; });
+        if (fp && fp === FP) return;            // nothing changed on the server since the last load
+      } else {
+        fp = await fingerprint().catch(function () { return null; });
+      }
       var D = normalize(await loadAll());
       var fresh = flatten(D);
       var changed = force || fresh.size !== SNAP.size;
       if (!changed) { fresh.forEach(function (r, k) { var o = SNAP.get(k); if (!o || o.json !== r.json) changed = true; }); }
+      FP = fp;                                   // taken before the download, so a change made meanwhile is picked up next time
       if (changed) {
         SNAP = fresh;
         LAST_DB = D;
@@ -359,10 +403,13 @@
 
   function startPolling() {
     if (mode === 'local') return;
-    setInterval(function () {
-      if (document.hidden || dirty || busyUI()) return;
-      refresh(false);
-    }, 45000);
+    // 40 to 55 seconds, randomised, so hundreds of open tabs do not all ask at the same second
+    (function tick() {
+      setTimeout(function () {
+        if (!document.hidden && !dirty && !busyUI()) refresh(false);
+        tick();
+      }, 40000 + Math.random() * 15000);
+    })();
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden && !dirty && !busyUI()) refresh(false);
     });
@@ -410,7 +457,7 @@
       if (r.error) throw r.error;
     },
     reloadProfiles: async function (DB) {
-      var rows = await fetchAll('profiles', function (q) { return q.order('created_at'); });
+      var rows = await fetchAll('profiles', function (q) { return q.order('created_at').order('id'); });
       DB.users = rows.filter(function (p) { return !p.client_id; }).map(profileToUser);
       DB.clients.forEach(function (c) {
         c.portal = rows.filter(function (p) { return p.client_id === c.id; })
@@ -438,6 +485,7 @@
     initLocal: function () { mode = 'local'; },
     setMe: function (me) { ME = me; },
     load: async function () {
+      FP = await fingerprint().catch(function () { return null; });
       var D = normalize(await loadAll());
       SNAP = flatten(D); LAST_DB = D; dirty = false;
       return D;

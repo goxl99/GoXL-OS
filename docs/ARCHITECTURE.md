@@ -31,6 +31,13 @@ A denied write shows a toast and reloads server state. Refresh polls every 45 s 
 * `ai` — active staff only, checks the AI feature switch, hourly rate limit, maps tier → model, logs usage.
 * `invite-user` — Super Admin only; invite by email or temporary password (forces change).
 
+## User guide and tour
+`js/guide.js` + `css/guide.css`, loaded after `app.js`. Adds the role-aware **User guide** page (sidebar link, command bar, and a
+**Guide** tab in the client portal) and the **guided tour**. The tour starts by itself on a person's first sign-in
+(Supabase mode only; never in demo mode) and can be replayed from the guide. "Seen" is kept in `localStorage`
+(`gxos.tour.v1.<user id>`), so nothing is stored in the database. Guide text is in the `MODULES`, `RECIPES` and
+`CLIENT_SECTIONS` arrays at the top of the file: when a module's behaviour changes, update its entry. Test: `tests/e2e/guide_tour.py`.
+
 ## Known limits
 No realtime (polling), no streaming AI replies, last-write-wins, CSP needs `'unsafe-inline'` (inline handlers),
 the assistant sends workspace JSON to Anthropic when used. Edge functions are not yet deployed or type-checked.

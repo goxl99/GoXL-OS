@@ -39,6 +39,8 @@ def fresh(b):
     pg.route('**/config.js', lambda r: r.fulfill(body=CFG, content_type='application/javascript'))
     pg.route('**/vendor/supabase.js', lambda r: r.fulfill(body=FAKE, content_type='application/javascript'))
     pg.add_init_script('window.__FAKE_SEED=%s;window.__FAKE_USERS=%s;' % (json.dumps(seed), json.dumps(users)))
+    # the first-sign-in tour has its own test (guide_tour.py); mark it seen here so it does not cover the page
+    pg.add_init_script("for (const id of ['u-admin','u-team','u-client','u-temp','u-inv']) localStorage.setItem('gxos.tour.v1.'+id,'1')")
     return pg, errs
 
 import time

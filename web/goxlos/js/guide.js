@@ -20,7 +20,8 @@
       'Switch between <b>Kanban</b> and <b>Table</b>. Filter by owner, client or text.',
       'Open a task to change its status, due date, priority or owner, and to read client comments and uploads.',
       'Tick several rows to release, hold or stop them together.',
-      'Client-owned tasks appear in the client\'s portal under <b>My tasks</b>.']],
+      'Client-owned tasks appear in the client\'s portal under <b>My tasks</b>.',
+      'Use the <b>Team tasks</b> switch at the top for work that is not tied to a client. Add a task, assign it to a teammate, move it from To do to In progress, and mark it done. <b>My tasks</b> shows only yours.']],
     ['calendar', 'Meetings and task due dates in one month view.', [
       'Turn the layers on or off to see only meetings or only tasks.',
       'Meetings with status <b>Scheduled</b> also go to Google Calendar once it is connected (see Integrations).']],
@@ -71,8 +72,11 @@
       'Copy the summary text, or ask Claude for a client-ready version.']],
     ['documents', 'Proposals, contracts, reports, SOPs, deliverables and client uploads for each client.', [
       'Pick a client at the top right.']],
-    ['communication', 'Every email and WhatsApp message with its delivery status.', [
-      'Messages can wait for approval before they go out. Check the status column for what has been sent.']],
+    ['communication', 'Every email and WhatsApp message with its delivery status, plus the WhatsApp inbox.', [
+      'Messages can wait for approval before they go out. Check the status column for what has been sent.',
+      'The <b>WhatsApp</b> tab shows what clients write to your WhatsApp Business number, one conversation per person. Numbers are matched to clients from <b>Contacts</b>, so save each client\'s number with the country code.',
+      'You can reply freely for 24 hours after a client\'s last message. After that, WhatsApp only allows an approved template.',
+      'A red number on Communication in the sidebar means unread WhatsApp messages.']],
     ['integrations', 'Connect GoXL OS to other tools. Only what is really connected shows as connected.', [
       '<b>Google Calendar</b>: connect the shared GoXL calendar, or your own calendar, so Scheduled meetings appear there.',
       '<b>Claude connector</b>: lets team members work with GoXL OS from Claude. <b>Test connection</b> checks GoXL Intelligence.']],
@@ -101,6 +105,14 @@
       'Go to <b>Integrations</b> and find the Google Calendar card.',
       'Click <b>Connect</b> and sign in with the Google account to use. If Google shows an unverified app notice, choose Advanced, then Continue.',
       'Create a meeting with status <b>Scheduled</b> and it appears on the calendar.']],
+    ['Assign a task to a teammate', ['tasks'], [
+      'Open <b>Tasks</b> and click <b>Team tasks</b> at the top.',
+      'Click <b>+ New team task</b>, write what needs doing, pick who does it and the due date.',
+      'The assignee finds it under <b>My tasks</b>. They click <b>Start</b>, then <b>Mark done</b> when it is finished.']],
+    ['Reply to a client on WhatsApp', ['communication'], [
+      'Save the client\'s number with country code under <b>Communication → Contacts</b>.',
+      'Open <b>Communication → WhatsApp</b> and pick the conversation. Unread ones have a red number.',
+      'Type your reply and click <b>Send on WhatsApp</b>. If the last message from them is over 24 hours old, send an approved template instead.']],
     ['Ask GoXL Intelligence', [], [
       'Click <b>Ask GoXL Intelligence</b> at the top right.',
       'Ask about clients, tasks or money, for example "What is overdue this week?". Answers come from the records you can see.']]

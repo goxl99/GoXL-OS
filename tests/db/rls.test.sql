@@ -244,6 +244,87 @@ commit;
 select t.check(true, 'meeting create, move and delete still save with the calendar trigger in place');
 delete from calendar_connections;
 
+-- ---- WhatsApp messages ----
+insert into whatsapp_messages (wa_id,direction,body,wa_message_id,status) values
+ ('919876543210','in','will meet tomorrow','wamid.1','received'),
+ ('919876543210','out','ok see you','wamid.2','sent');
+select t.check(t.denied($$insert into whatsapp_messages (wa_id,direction,body) values ('abc','in','x')$$), 'a WhatsApp number must be digits only');
+select t.check(t.denied($$insert into whatsapp_messages (wa_id,direction,body,wa_message_id) values ('919876543210','in','dup','wamid.1')$$), 'the same WhatsApp message cannot be stored twice');
+begin;
+select t.login('00000000-0000-0000-0000-00000000000a');
+select t.check(t.n('select 1 from whatsapp_messages')=2, 'Super Admin can read WhatsApp messages');
+select t.check(t.denied($$insert into whatsapp_messages (wa_id,direction,body) values ('919876543210','out','forged')$$), 'even Super Admin cannot write messages from the app (only the function can)');
+select t.check(t.denied($$update whatsapp_messages set body='edited'$$), 'messages cannot be edited from the app');
+select t.check(t.denied($$delete from whatsapp_messages$$), 'messages cannot be deleted from the app');
+select t.logout();
+commit;
+begin;
+select t.login('00000000-0000-0000-0000-00000000000b');
+select t.check(t.n('select 1 from whatsapp_messages')=0, 'a role without Communication access sees no WhatsApp messages');
+select wa_mark_read('919876543210');
+select t.logout();
+commit;
+select t.check((select count(*) from whatsapp_messages where read_at is not null)=0, 'mark-read does nothing without Communication access');
+update profiles set access = access || '{"communication":"view"}' where email='pm@goxl.test';
+begin;
+select t.login('00000000-0000-0000-0000-00000000000b');
+select t.check(t.n('select 1 from whatsapp_messages')=2, 'Communication view access can read WhatsApp messages');
+select wa_mark_read('919876543210');
+select t.logout();
+commit;
+select t.check((select count(*) from whatsapp_messages where read_at is not null)=1, 'mark-read marks incoming messages only');
+begin;
+select t.login('00000000-0000-0000-0000-00000000000e');
+select t.check(t.n('select 1 from whatsapp_messages')=0, 'a client login sees no WhatsApp messages');
+select t.check(t.denied($$select wa_mark_read('919876543210')$$) or (select count(*) from whatsapp_messages)=0, 'a client cannot mark messages read');
+select t.logout();
+commit;
+begin;
+set local role anon;
+select t.check(t.denied($$select * from whatsapp_messages$$), 'signed-out visitors cannot read WhatsApp messages');
+select t.logout();
+commit;
+update profiles set access = access - 'communication' where email='pm@goxl.test';
+delete from whatsapp_messages;
+
+-- ---- Team task board (org_items kind ttask, page "tasks") ----
+begin;
+select t.login('00000000-0000-0000-0000-00000000000c');
+insert into org_items (kind,key,data) values ('ttask','TT-1','{"id":"TT-1","title":"Prepare deck","who":"Team","status":"todo"}');
+select t.check(t.n($$select 1 from org_items where kind='ttask'$$)=1, 'Team Member with Tasks edit can add and read a team task');
+update org_items set data = data || '{"status":"done"}' where kind='ttask' and key='TT-1';
+select t.check((select data->>'status' from org_items where key='TT-1')='done', 'Team Member can mark a team task done');
+select t.logout();
+commit;
+begin;
+select t.login('00000000-0000-0000-0000-00000000000d');
+select t.check(t.n($$select 1 from org_items where kind='ttask'$$)=0, 'Finance (no Tasks access) cannot see team tasks');
+select t.check(t.denied($$insert into org_items (kind,key,data) values ('ttask','TT-2','{"id":"TT-2"}')$$), 'Finance cannot add a team task');
+select t.logout();
+commit;
+begin;
+select t.login('00000000-0000-0000-0000-00000000000e');
+select t.check(t.n($$select 1 from org_items where kind='ttask'$$)=0, 'a client login cannot see team tasks');
+select t.check(t.denied($$insert into org_items (kind,key,data) values ('ttask','TT-3','{"id":"TT-3"}')$$), 'a client login cannot add a team task');
+select t.logout();
+commit;
+update profiles set access = access || '{"tasks":"view"}' where email='fin@goxl.test';
+begin;
+select t.login('00000000-0000-0000-0000-00000000000d');
+select t.check(t.n($$select 1 from org_items where kind='ttask'$$)=1, 'Tasks view access can read team tasks');
+select t.check(t.denied($$insert into org_items (kind,key,data) values ('ttask','TT-4','{"id":"TT-4"}')$$), 'Tasks view access cannot add a team task');
+update org_items set data = data || '{"status":"todo"}' where key='TT-1';
+select t.check((select data->>'status' from org_items where key='TT-1')<>'todo', 'Tasks view access cannot change a team task');
+select t.logout();
+commit;
+begin;
+select t.login('00000000-0000-0000-0000-00000000000c');
+delete from org_items where kind='ttask' and key='TT-1';
+select t.check(t.n($$select 1 from org_items where kind='ttask'$$)=0, 'Team Member with Tasks edit can delete a team task');
+select t.logout();
+commit;
+select t.check(public.item_page('ttask')='tasks', 'team tasks follow the Tasks page permission');
+
 -- ---- ordering ----
 select t.check((select array_agg(key order by seq) from client_items where client_id='cA' and kind='invoice')=array['INV-001','INV-002'], 'seq preserves insertion order');
 

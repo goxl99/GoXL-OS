@@ -154,7 +154,7 @@ function seed(){return{
 let DB=seed();
 const KEY='goxl-os-preview-v3';
 function save(){GXStore.save(DB)}
-function ensure(){DB.users=DB.users||(window.GX_DEMO?seed().users:[]);DB.ai=DB.ai||{tier:'default',features:{minutes:true,plan:true,reports:true,assistant:true,support:true},log:[]};DB.clients.forEach(c=>{c.deleted=c.deleted||[];c.rnote=c.rnote||'';c.docs.forEach(d=>{if(d.shared===undefined)d.shared=true});
+function ensure(){DB.ttasks=DB.ttasks||[];DB.users=DB.users||(window.GX_DEMO?seed().users:[]);DB.ai=DB.ai||{tier:'default',features:{minutes:true,plan:true,reports:true,assistant:true,support:true},log:[]};DB.clients.forEach(c=>{c.deleted=c.deleted||[];c.rnote=c.rnote||'';c.docs.forEach(d=>{if(d.shared===undefined)d.shared=true});
  if(!c.portal)c.portal=(window.GX_DEMO&&c.id==='c1')?[{id:'aspire.fenil',name:'Fenil Shah',email:'',role:'Founder',status:'Active',pw:'set by user'}]:[];
  if(!c.support)c.support=(window.GX_DEMO&&c.id==='c1')?[{from:'goxl',who:ME_NAME(),text:'Welcome to your GoXL portal. Ask here if anything is unclear about a task.',t:'1 Dec 10:20',read:true},{from:'client',who:'Fenil Shah',text:'Can I send the balance sheet as an Excel file?',t:'9 Dec 18:05',read:false}]:[]})}
 function load(){ensure()}

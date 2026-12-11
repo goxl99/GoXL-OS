@@ -9,7 +9,7 @@
   function builder(name) {
     const st = { op: 'select', filters: [], rows: null, patch: null, single: false };
     const api = {
-      select() { return api; }, order() { return api; }, range(a, b) { st.range = [a, b]; return api; },
+      select(_c, o) { if (o && o.head) st.head = true; return api; }, order() { return api; }, limit() { return api; }, is(c, v) { st.filters.push(r => v === null ? r[c] == null : r[c] === v); return api; }, range(a, b) { st.range = [a, b]; return api; },
       eq(c, v) { st.filters.push(r => r[c] === v); return api; },
       in(c, vs) { st.filters.push(r => vs.includes(r[c])); return api; },
       like() { return api; },
@@ -21,11 +21,13 @@
       then(res, rej) { return Promise.resolve(run()).then(res, rej); }
     };
     function run() {
-      const t = tables[name], hit = () => t.filter(r => st.filters.every(f => f(r)));
+      if (name === 'whatsapp_messages' && window.__NO_WA) return { data: null, error: { code: 'PGRST205', message: 'Could not find the table public.whatsapp_messages in the schema cache' } };
+      const t = (tables[name] = tables[name] || []), hit = () => t.filter(r => st.filters.every(f => f(r)));
       calls.push({ table: name, op: st.op });
       if (st.op === 'select') {
         let rows = JSON.parse(JSON.stringify(hit()));
         if (st.range) rows = rows.slice(st.range[0], st.range[1] + 1);
+        if (st.head) return { data: null, count: rows.length, error: null };
         return { data: st.single ? (rows[0] || null) : rows, error: null };
       }
       if (st.op === 'insert') { st.rows.forEach(r => t.push({ ...JSON.parse(JSON.stringify(r)), seq: ++seq })); return { error: null }; }
@@ -37,7 +39,7 @@
   }
   const client = {
     from: builder,
-    rpc: async (n, a) => { calls.push({ rpc: n }); if (n === 'activate_me') tables.profiles.forEach(p => { if (session && p.id === session.user.id && p.status === 'Invited') p.status = 'Active'; }); if (n === 'clear_must_change_password') tables.profiles.forEach(p => { if (session && p.id === session.user.id) p.must_change_password = false; }); return { error: null }; },
+    rpc: async (n, a) => { calls.push({ rpc: n, args: a }); if (n === 'wa_mark_read') (tables.whatsapp_messages || []).forEach(m => { if (m.wa_id === a.p_wa && m.direction === 'in' && !m.read_at) m.read_at = new Date().toISOString(); }); if (n === 'activate_me') tables.profiles.forEach(p => { if (session && p.id === session.user.id && p.status === 'Invited') p.status = 'Active'; }); if (n === 'clear_must_change_password') tables.profiles.forEach(p => { if (session && p.id === session.user.id) p.must_change_password = false; }); return { error: null }; },
     functions: { invoke: async (n, o) => { calls.push({ fn: n, body: o.body }); return { data: { ok: true }, error: null }; } },
     storage: { from: () => ({ upload: async (path) => { calls.push({ upload: path }); return { error: null }; }, createSignedUrl: async (p) => ({ data: { signedUrl: 'https://example.invalid/' + p }, error: null }) }) },
     auth: {

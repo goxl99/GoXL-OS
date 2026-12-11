@@ -38,6 +38,12 @@ A denied write shows a toast and reloads server state. Refresh polls every 45 s 
 (`gxos.tour.v1.<user id>`), so nothing is stored in the database. Guide text is in the `MODULES`, `RECIPES` and
 `CLIENT_SECTIONS` arrays at the top of the file: when a module's behaviour changes, update its entry. Test: `tests/e2e/guide_tour.py`.
 
+## Team tasks
+Internal tasks not tied to a client: `DB.ttasks` (org_items kind `ttask`, migration `20261211000004_team_tasks.sql`), page permission `tasks`. UI in `js/teamtasks.js` (switch on the Tasks page). Ids are `TT-<random>` so two people adding at once never collide.
+
+## WhatsApp
+See `docs/WHATSAPP.md`: `whatsapp` edge function, `whatsapp_messages` table, `js/whatsapp.js` (Communication → WhatsApp inbox and the Integrations card).
+
 ## Known limits
 No realtime (polling), no streaming AI replies, last-write-wins, CSP needs `'unsafe-inline'` (inline handlers),
 the assistant sends workspace JSON to Anthropic when used. Edge functions are not yet deployed or type-checked.

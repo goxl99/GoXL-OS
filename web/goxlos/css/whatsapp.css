@@ -1,0 +1,11 @@
+/* WhatsApp inbox in Communication. Separate from app.css so the original preview styles stay untouched. */
+.wa-th{max-height:48vh;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:6px 2px;margin-bottom:12px}
+.wa-r{display:flex}
+.wa-r.o{justify-content:flex-end}
+.wa-b{max-width:78%;padding:8px 12px;border-radius:12px;font-size:13.5px;line-height:1.4;background:#F1F5F2;border:1px solid var(--line);word-break:break-word}
+.wa-r.o .wa-b{background:#DDF3E6;border-color:#BFE3CE}
+.wa-m{font-size:11px;color:var(--ink2);margin-top:3px}
+.wa-li{display:flex;align-items:center;gap:10px;padding:8px;border-radius:10px;cursor:pointer}
+.wa-li:hover,.wa-li.on{background:#EEF6F1}
+.wa-li .cnt{background:var(--red);color:#fff;border-radius:10px;font-size:10.5px;padding:0 6px;font-weight:600}
+.wa-info code{background:#EEF3EF;border-radius:6px;padding:1px 6px;font-size:12px}

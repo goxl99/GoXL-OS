@@ -361,10 +361,10 @@ function renderInt(){
  if(I.step===1){
   const targets=DB.clients.filter(c=>!c.stages.length);
   b=!targets.length?`<h2>Build the project plan</h2><p class="muted sm">A project (and its project code) is created after the contract is signed and the advance is received. Until then the company is still a lead. Add the contract, record the advance, create the project code, then come back here to build the plan from the proposal.</p><div class="row"><button class="btn pri" data-a="nav" data-v="contracts">Open Contracts</button><button class="btn" data-a="closeM">Close</button></div>`:`<h2>Build the project plan</h2>${stepbar}<div class="row" style="margin-bottom:10px;align-items:stretch">${[['proposal','Build a new plan','From the final proposal (PDF or pasted text)'],['contract','Fetch from the contract','From the signed agreement: scope, term, fee, payments']].map(([k,t,d])=>`<label class="card" style="cursor:pointer;flex:1;margin:0;${(I.src||'proposal')===k?'border-color:var(--g1);background:#F4FBF7':''}"><div class="row"><input type="radio" name="intsrc" ${(I.src||'proposal')===k?'checked':''} onchange="ACT.intSrc('${k}')"> <span><b>${t}</b><div class="faint sm">${d}</div></span></div></label>`).join('')}</div>
-  <p class="muted sm">${I.src==='contract'?'Claude reads the signed agreement, writes a short summary and drafts the plan from its scope, term, fee and payment terms. Use the contract saved under Contracts, or upload a file.':'Choose the final proposal PDF. Claude reads it directly, writes a short summary and drafts the plan for you to check. No copying and pasting needed. For a Word file, paste its text below instead.'}</p>
+  <p class="muted sm">${I.src==='contract'?'Claude reads the signed agreement, writes a short summary and drafts the plan from its scope, term, fee and payment terms. Use the contract saved under Contracts, or upload any file (PDF, Word, Excel, CSV, text or photo).':'Choose the final proposal PDF. Claude reads it directly, writes a short summary and drafts the plan for you to check. No copying and pasting needed. PDF, Word, Excel, CSV, text and photos all work. For an old .doc or .xls, save it as .docx, .xlsx or PDF first.'}</p>
   ${I.src==='contract'?(()=>{const ks=(DB.contracts||[]).filter(k=>k.cid===I.target&&k.path);if(I.kid===undefined)I.kid=ks.length?ks[0].id:'';return ks.length?`<label class="f">Saved contract<select onchange="INT.kid=this.value"><option value="" ${I.kid===''?'selected':''}>Upload a different file</option>${ks.map(k=>`<option value="${k.id}" ${I.kid===k.id?'selected':''}>${esc(k.no)} · ${esc(k.file||'')}</option>`).join('')}</select></label>`:`<p class="faint sm">No contract file is saved for this client yet. Upload it below, or add it under Contracts.</p>`})():''}
-  <label class="f">${I.src==='contract'?'Signed contract file':'Final proposal file'}<input type="file" id="intf" accept=".pdf,.docx,.doc"></label>
-  <div id="intfs" class="sm ${I.pdf?'':'faint'}" style="margin:-4px 0 10px">${I.pdf?'Claude will read this PDF: '+esc(I.pdf.name)+' ('+Math.max(1,Math.round(I.pdf.size/1024))+' KB)':I.file?esc(I.file)+' (Word or other file: paste its text below)':'No file chosen. You can also paste the text below.'}</div>
+  <label class="f">${I.src==='contract'?'Signed contract file':'Final proposal file'}<input type="file" id="intf" accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.tsv,.txt,.png,.jpg,.jpeg"></label>
+  <div id="intfs" class="sm ${I.pdf?'':'faint'}" style="margin:-4px 0 10px">${I.pdf?'Claude will read this PDF: '+esc(I.pdf.name)+' ('+Math.max(1,Math.round(I.pdf.size/1024))+' KB)':I.oth?'Claude will read this file: '+esc(I.oth.name)+' ('+Math.max(1,Math.round(I.oth.size/1024))+' KB)':I.file?esc(I.file)+' (old .doc or .xls: save it as .docx, .xlsx or PDF, or paste its text below)':'No file chosen. You can also paste the text below.'}</div>
   <label class="f">${I.src==='contract'?'Contract text':'Proposal text'} (only needed if you have no PDF) <textarea id="intt" style="min-height:${I.pdf?70:170}px" placeholder="Paste the text of the ${I.src==='contract'?'signed contract':'final proposal'}">${esc(I.text)}</textarea></label>
   ${I.src==='contract'?'':`<div class="row" style="margin-bottom:10px"><button class="btn sm" data-a="intSample">Use the Aspire proposal summary as sample text</button></div>`}
   <div class="grid g2"><label class="f">Applies to (client with a project code)<select id="intc" data-chg="int" data-v="target">${targets.map(c=>`<option value="${c.id}" ${I.target===c.id?'selected':''}>${esc(c.name)} (no plan yet)</option>`).join('')}</select></label><label class="f">Project start date<input type="date" id="ints" value="${I.start}"></label></div>
@@ -385,7 +385,7 @@ function renderInt(){
   <div class="row" style="margin-top:12px"><button class="btn" data-a="intAdd">+ Add task</button><div class="sp"></div><button class="btn" data-a="intBack">Back</button><button class="btn pri" data-a="intGo">Create the project</button></div>`;
  }
  modal(b,true);
- if(I.step===1){const f=$('#intf');if(f)f.onchange=()=>{const x=f.files[0];I.file=x?x.name:'';I.pdf=null;const st=$('#intfs');if(x&&/\.pdf$/i.test(x.name)){if(x.size>6*1024*1024){I.err='That PDF is over 6 MB. Export a smaller copy, or paste its text.';renderInt();return}I.pdf=x;I.err=''}if(st){st.className='sm'+(x?'':' faint');st.textContent=I.pdf?'Claude will read this PDF: '+x.name+' ('+Math.max(1,Math.round(x.size/1024))+' KB)':x?x.name+' (Word or other file: paste its text below)':'No file chosen. You can also paste the text below.'}};}
+ if(I.step===1){const f=$('#intf');if(f)f.onchange=()=>{const x=f.files[0];I.file=x?x.name:'';I.pdf=null;I.oth=null;const st=$('#intfs');if(x&&/\.(docx|xlsx|csv|tsv|txt|md|png|jpe?g)$/i.test(x.name)){if(x.size>6*1024*1024){I.err='That file is over 6 MB. Export a smaller copy, or paste its text.';renderInt();return}I.oth=x;I.err=''}if(x&&/\.pdf$/i.test(x.name)){if(x.size>6*1024*1024){I.err='That PDF is over 6 MB. Export a smaller copy, or paste its text.';renderInt();return}I.pdf=x;I.err=''}if(st){st.className='sm'+(x?'':' faint');st.textContent=I.pdf?'Claude will read this PDF: '+x.name+' ('+Math.max(1,Math.round(x.size/1024))+' KB)':I.oth?'Claude will read this file: '+x.name+' ('+Math.max(1,Math.round(x.size/1024))+' KB)':x?x.name+' (old .doc or .xls: save it as .docx, .xlsx or PDF, or paste its text below)':'No file chosen. You can also paste the text below.'}};}
 }
 ACT.intSample=()=>{INT.text=ASPIRE_TEXT;INT.file=INT.file||'GoXL_Proposal_Aspire_Packaging_2_1.pdf';renderInt()};
 ACT.intBack=()=>{INT.step=1;renderInt()};
@@ -393,10 +393,11 @@ ACT.intDel=i=>{INT.plan.tasks.splice(+i,1);renderInt()};
 ACT.intAdd=()=>{INT.plan.tasks.push({title:'New task',stage:1,deliv:'',owner:'GoXL',type:'action',due:10});renderInt();setTimeout(()=>{const m=$('#md .tw:last-of-type');if(m)m.scrollTop=m.scrollHeight},0)};
 ACT.intExtract=async()=>{
  const I=INT;I.text=$('#intt').value;I.start=$('#ints').value||I.start;I.target=$('#intc').value;
- if(!I.pdf&&!(I.src==='contract'&&I.kid)&&I.text.trim().length<80){I.err=I.file?'Claude can read PDF files directly. For this file type, paste the proposal text first (at least a few lines).':'Choose the proposal PDF, or paste its text (at least a few lines).';renderInt();return}
+ if(!I.pdf&&!I.oth&&!(I.src==='contract'&&I.kid)&&I.text.trim().length<80){I.err=I.file?'This file type cannot be read automatically. Save it as .docx, .xlsx or PDF, or paste the text first (at least a few lines).':'Choose the proposal PDF, or paste its text (at least a few lines).';renderInt();return}
  I.err='';I.busy=true;renderInt();
  try{
-  let pdf=I.pdf,ctext='';
+  let pdf=I.pdf,ctext='',imgs=[];
+  if(I.oth){const parts=await GXDocRead(I.oth);ctext=parts.text?'FILE '+I.oth.name+':\n'+parts.text+'\n':'';imgs=parts.images||[]}
   if(I.src==='contract'&&!pdf&&I.kid){
    const k=(DB.contracts||[]).find(x=>x.id===I.kid&&x.cid===I.target&&x.path);
    if(k){ctext=k.summary?'CONTRACT SUMMARY: '+k.summary+'\n':'';
@@ -410,10 +411,10 @@ ACT.intExtract=async()=>{
 "payments":[{"milestone":string,"pct":number,"trigger":string,"deliverableIds":[string]}],
 "tasks":[{"title":string,"stage":number,"deliverableId":string,"owner":"GoXL"|"Client","type":"action"|"upload"|"info"|"approve","dueDay":number}]}
 Rules: summary is 3 to 5 plain sentences for the GoXL founder: who the client is, the goal, how long the work runs, the fee, and what the client must provide. Use only facts in the proposal; never invent amounts or dates. Stage endDay is cumulative day number. Make 25 to 45 tasks. Include GoXL work for each stage and, for each deliverable, a client "approve" task. Include every document, list or input the client must share as a client task with type "upload" or "info", with early due days in stage 1. Each task's deliverableId must exist in deliverables. tag is a one-word type such as Diagnose, Define or Deliver. Payments' pct must sum to 100.
-DOCUMENT TEXT${pdf?' (optional, the PDF is attached)':''}:
-${(ctext+I.text).slice(0,30000)}`,'plan',{pdfs:pdf?[pdf]:[],maxTokens:8000});
+DOCUMENT TEXT${pdf||imgs.length?' (optional, the file is attached)':''}:
+${(ctext+I.text).slice(0,30000)}`,'plan',{pdfs:pdf?[pdf]:[],images:imgs,maxTokens:8000});
   I.plan=normPlan(r);I.step=2;
- }catch(e){I.err=e&&e.message==='na'?(window.GX_DEMO?'GoXL Intelligence is not connected in demo mode.':'GoXL Intelligence is not available right now.'):'Claude could not read that '+(I.src==='contract'?'contract':'proposal')+' ('+(e.message||'error')+'). Try again, or paste the text instead.'}
+ }catch(e){I.err=e&&e.user?e.message:e&&e.message==='na'?(window.GX_DEMO?'GoXL Intelligence is not connected in demo mode.':'GoXL Intelligence is not available right now.'):'Claude could not read that '+(I.src==='contract'?'contract':'proposal')+' ('+(e.message||'error')+'). Try again, or paste the text instead.'}
  I.busy=false;renderInt();
 };
 function normPlan(r){

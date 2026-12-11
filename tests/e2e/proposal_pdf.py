@@ -58,11 +58,11 @@ with sync_playwright() as p:
     check('pasted text still works and sends no PDF', len(calls) == n + 1 and not calls[-1].get('documents') and 'Couple Duo' in calls[-1]['prompt'])
     # Word file, no text
     pg.evaluate("ACT.intake('cNew')"); wait(pg, "document.querySelector('#intf')")
-    pg.set_input_files('#intf', files=[{'name': 'proposal.docx', 'mimeType': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'buffer': b'PK\x03\x04'}])
+    pg.set_input_files('#intf', files=[{'name': 'proposal.doc', 'mimeType': 'application/msword', 'buffer': b'PK\x03\x04'}])
     time.sleep(0.2); n = len(calls)
     check('Word file shows the paste hint', 'paste its text' in pg.inner_text('#intfs'))
     pg.click('button:has-text("Draft the plan with Claude")'); time.sleep(0.3)
-    check('Word file with no text is refused without calling the AI', len(calls) == n and 'paste the proposal text' in pg.inner_text('#md'))
+    check('Word file with no text is refused without calling the AI', len(calls) == n and 'paste the text first' in pg.inner_text('#md'))
     # oversize PDF
     pg.evaluate("ACT.intake('cNew')"); wait(pg, "document.querySelector('#intf')")
     pg.set_input_files('#intf', files=[{'name': 'big.pdf', 'mimeType': 'application/pdf', 'buffer': b'%PDF' + b'0' * (6 * 1024 * 1024 + 10)}])

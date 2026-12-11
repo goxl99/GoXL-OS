@@ -139,27 +139,55 @@
    * PDFs and photos go to GoXL Intelligence as they are. Word (.docx) files are unzipped here in the browser and sent as text.
    * The answer only fills the form; nothing is saved until the person checks it and presses Save. */
   var MAX_READ = 6 * 1024 * 1024, xseq = 0;
+  window.GXDocRead = function (f) { return docParts(f); };
   function userErr(m) { var e = new Error(m); e.user = true; return e; }
-  async function docxText(f) {
-    if (typeof DecompressionStream === 'undefined') throw userErr('This browser cannot open Word files. Save the file as a PDF and upload that.');
-    var buf = new Uint8Array(await f.arrayBuffer()), dv = new DataView(buf.buffer), i, eocd = -1;
+  // reads the text files inside a zip-based Office file (docx, xlsx) in the browser
+  async function zipTexts(f, want, what) {
+    if (typeof DecompressionStream === 'undefined') throw userErr('This browser cannot open ' + what + ' files. Save the file as a PDF and upload that.');
+    var buf = new Uint8Array(await f.arrayBuffer()), dv = new DataView(buf.buffer), i, eocd = -1, out = {};
     for (i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
-    if (eocd < 0) throw userErr('That does not look like a Word (.docx) file.');
-    var n = dv.getUint16(eocd + 10, true), p = dv.getUint32(eocd + 16, true), dec = new TextDecoder(), xml = '';
+    if (eocd < 0) throw userErr('That does not look like a valid ' + what + ' file.');
+    var n = dv.getUint16(eocd + 10, true), p = dv.getUint32(eocd + 16, true), dec = new TextDecoder();
     for (i = 0; i < n; i++) {
       if (dv.getUint32(p, true) !== 0x02014b50) break;
       var meth = dv.getUint16(p + 10, true), csz = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), el2 = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
       var name = dec.decode(buf.subarray(p + 46, p + 46 + nl));
       p += 46 + nl + el2 + cl;
-      if (name !== 'word/document.xml') continue;
+      if (!want(name)) continue;
       var ds = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), raw = buf.subarray(ds, ds + csz);
-      if (meth === 0) xml = dec.decode(raw);
-      else if (meth === 8) xml = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
-      break;
+      if (meth === 0) out[name] = dec.decode(raw);
+      else if (meth === 8) out[name] = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
     }
+    return out;
+  }
+  var unxml = function (x) { return String(x).replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'); };
+  async function docxText(f) {
+    var z = await zipTexts(f, function (nm) { return nm === 'word/document.xml'; }, 'Word'), xml = z['word/document.xml'];
     if (!xml) throw userErr('Could not find any text in that Word file.');
     return xml.replace(/<\/w:p>/g, '\n').replace(/<w:tab\/>/g, ' ').replace(/<w:br\/>/g, '\n').replace(/<[^>]+>/g, '')
-      .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/\n{3,}/g, '\n\n').trim();
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  // Excel (.xlsx): every sheet as tab-separated lines, with the sheet number as a heading
+  async function xlsxText(f) {
+    var z = await zipTexts(f, function (nm) { return nm === 'xl/sharedStrings.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(nm); }, 'Excel');
+    var shared = [], m, re = /<si[ >][\s\S]*?<\/si>/g, ss = z['xl/sharedStrings.xml'] || '';
+    while ((m = re.exec(ss))) shared.push(unxml(m[0]));
+    var names = Object.keys(z).filter(function (k) { return k !== 'xl/sharedStrings.xml'; }).sort(function (a, b) { return parseInt(a.replace(/\D/g, ''), 10) - parseInt(b.replace(/\D/g, ''), 10); }), out = [];
+    names.forEach(function (nm, si) {
+      var rows = [], rr = /<row[ >][\s\S]*?<\/row>/g, rm;
+      while ((rm = rr.exec(z[nm]))) {
+        var cells = [], cr = /<c ([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g, cm;
+        while ((cm = cr.exec(rm[0]))) {
+          var at = cm[1], body = cm[2] || '', ref = (/r="([A-Z]+)\d+"/.exec(at) || [])[1] || '', col = 0, t = (/t="(\w+)"/.exec(at) || [])[1], v = (/<v>([\s\S]*?)<\/v>/.exec(body) || [])[1];
+          for (var q = 0; q < ref.length; q++) col = col * 26 + ref.charCodeAt(q) - 64;
+          var val = t === 's' ? shared[+v] : t === 'inlineStr' ? unxml(body) : v == null ? '' : unxml(v);
+          cells[Math.max(col - 1, 0)] = String(val == null ? '' : val).replace(/[\t\r\n]+/g, ' ');
+        }
+        var line = Array.apply(null, cells).join('\t').replace(/\t+$/, ''); if (line.trim()) rows.push(line);
+      }
+      if (rows.length) out.push('Sheet ' + (si + 1) + ':\n' + rows.join('\n'));
+    });
+    return out.join('\n\n').trim();
   }
   async function docParts(f) {
     var n = (f.name || '').toLowerCase();
@@ -173,8 +201,14 @@
       if (t.length < 40) throw userErr('That Word file has almost no text in it.');
       return { pdfs: [], images: [], text: t.slice(0, 30000) };
     }
-    if (/\.(txt|md)$/.test(n)) return { pdfs: [], images: [], text: (await f.text()).slice(0, 30000) };
-    throw userErr('This file type cannot be read automatically (it is still attached). Enter the details by hand, or upload a PDF, Word (.docx), photo or text file.');
+    if (/\.xlsx$/.test(n)) {
+      var xt = await xlsxText(f);
+      if (xt.length < 20) throw userErr('That Excel file has almost no text or numbers in it.');
+      return { pdfs: [], images: [], text: xt.slice(0, 30000) };
+    }
+    if (/\.(txt|md|csv|tsv)$/.test(n)) return { pdfs: [], images: [], text: (await f.text()).slice(0, 30000) };
+    if (/\.(doc|xls)$/.test(n)) throw userErr('Old .doc and .xls files cannot be read automatically. Save it as .docx, .xlsx or PDF and upload that (it is still attached).');
+    throw userErr('This file type cannot be read automatically (it is still attached). Enter the details by hand, or upload a PDF, Word (.docx), Excel (.xlsx), photo or text file.');
   }
   var PROMPTS = {
     proposal: 'You read a consulting proposal that GoXL Consulting Solutions (Vadodara) prepared for a prospective client. Return ONLY valid JSON, no commentary:\n' +
@@ -260,8 +294,8 @@
   }
   function uploadBlock(id, what) {
     return '<div class="card" style="background:#F4FBF7;margin-bottom:10px"><b class="sm">Upload the ' + what + '</b>' +
-      '<p class="muted sm" style="margin:4px 0 8px">Choose the file and GoXL Intelligence reads it and fills in the details below. It is also attached to this record. PDF, Word (.docx), photo or text file.</p>' +
-      '<input id="' + id + '" type="file" accept=".pdf,.docx,.doc,.xls,.xlsx,.png,.jpg,.jpeg,.txt"><div id="xs" class="sm faint" style="margin-top:6px"></div><div id="xsum" style="display:none;margin-top:8px;background:#fff;border:1px solid #CFE8D9;border-radius:8px;padding:8px 10px"></div></div>';
+      '<p class="muted sm" style="margin:4px 0 8px">Choose the file and GoXL Intelligence reads it and fills in the details below. It is also attached to this record. PDF, Word, Excel, photo or text file.</p>' +
+      '<input id="' + id + '" type="file" accept=".pdf,.docx,.doc,.xls,.xlsx,.csv,.tsv,.png,.jpg,.jpeg,.txt"><div id="xs" class="sm faint" style="margin-top:6px"></div><div id="xsum" style="display:none;margin-top:8px;background:#fff;border:1px solid #CFE8D9;border-radius:8px;padding:8px 10px"></div></div>';
   }
   function wireUpload(id, kind) {
     var inp = el(id); if (!inp) return;

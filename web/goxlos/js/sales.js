@@ -207,6 +207,8 @@
       var r = await aiJSON(PROMPTS[kind] + (parts.text ? '\n\nDOCUMENT TEXT:\n' + parts.text : '\n\nThe document is attached.'), 'extract', { pdfs: parts.pdfs, images: parts.images, maxTokens: 2000 });
       if (seq !== xseq || !el('xs')) return;                       // another file was chosen, or the window was closed
       var got = kind === 'proposal' ? fillProposal(r || {}, f) : fillContract(r || {}, f);
+      var xsm = el('xsum'), sm = String((r || {}).summary || '').trim();
+      if (xsm) { xsm.style.display = sm ? '' : 'none'; xsm.innerHTML = sm ? '<b class="sm">Summary of the ' + (kind === 'proposal' ? 'proposal' : 'agreement') + '</b><p class="sm" style="margin:4px 0 0">' + esc(sm.slice(0, 1500)) + '</p>' : ''; }
       say(got.length ? 'Filled in from ' + f.name + ': ' + got.join(', ') + '. Check each one before you save.' : 'Read ' + f.name + ' but found nothing to fill in. Enter the details by hand.', got.length ? '' : 'faint');
     } catch (e) {
       if (seq !== xseq || !el('xs')) return;
@@ -252,13 +254,14 @@
     var ap = num(r.advancePct); if (ap > 0 && ap <= 100 && setVal('kadvp', ap)) got.push('advance %');
     var sg = iso(r.signedOn);
     if (sg && el('kst') && el('kst').value !== 'Signed') { el('kst').value = 'Signed'; got.push('status Signed (the document shows a signing date, check this)'); }
+    if (String(r.summary || '').trim() && el('ksum') && !val('ksum').trim()) { el('ksum').value = String(r.summary).trim().slice(0, 1500); got.push('summary'); }
     if (!val('kfile').trim()) el('kfile').value = f.name;
     return got;
   }
   function uploadBlock(id, what) {
     return '<div class="card" style="background:#F4FBF7;margin-bottom:10px"><b class="sm">Upload the ' + what + '</b>' +
       '<p class="muted sm" style="margin:4px 0 8px">Choose the file and GoXL Intelligence reads it and fills in the details below. It is also attached to this record. PDF, Word (.docx), photo or text file.</p>' +
-      '<input id="' + id + '" type="file" accept=".pdf,.docx,.doc,.xls,.xlsx,.png,.jpg,.jpeg,.txt"><div id="xs" class="sm faint" style="margin-top:6px"></div></div>';
+      '<input id="' + id + '" type="file" accept=".pdf,.docx,.doc,.xls,.xlsx,.png,.jpg,.jpeg,.txt"><div id="xs" class="sm faint" style="margin-top:6px"></div><div id="xsum" style="display:none;margin-top:8px;background:#fff;border:1px solid #CFE8D9;border-radius:8px;padding:8px 10px"></div></div>';
   }
   function wireUpload(id, kind) {
     var inp = el(id); if (!inp) return;
@@ -541,6 +544,7 @@
       '<label class="f">Value excl. GST (₹)<input id="kv" type="number" min="0"' + dis + ' value="' + esc(k ? (k.value == null ? '' : k.value) : (pr.value || '')) + '" placeholder="0"></label>' +
       '<label class="f">Version<input id="kver"' + dis + ' value="' + esc(k ? k.version || 'v1' : 'v1') + '"></label>' +
       '<label class="f">Contract file name (optional)<input id="kfile"' + dis + ' value="' + esc(k ? (k.file === 'Entered by hand' ? '' : k.file || '') : pr.file || '') + '" placeholder="Agreement.pdf"></label></div>' +
+      '<label class="f">Summary of the agreement<textarea id="ksum"' + dis + ' placeholder="Filled in when you upload the agreement, or write your own">' + esc(k ? k.summary || '' : '') + '</textarea></label>' +
       '<h4 style="margin:8px 0 4px">Advance</h4><p class="muted sm" style="margin:0 0 6px">The project code can be created once the contract is Signed and the advance is received.</p>' +
       '<div class="grid g2"><label class="f">Advance on signing (%)<input id="kadvp" type="number" min="0" max="100"' + dis + ' value="' + esc(k ? (a.pct || '') : (pr.advPct || '')) + '" placeholder="e.g. 40"></label>' +
       '<label class="f">Advance received (₹, incl. GST)<input id="kadva" type="number" min="0"' + dis + ' value="' + esc(a.amount || '') + '" placeholder="0 until it arrives"></label>' +
@@ -610,12 +614,12 @@
     if (k) {
       if (!findK(k.id)) { toast('That contract was deleted while you were editing'); closeM(); render(); return; }
       var wasSigned = k.status === 'Signed';
-      k.no = no; k.status = st; k.start = sd; k.end = en; k.version = vr; k.value = vv || undefined; k.file = fileName || k.file || 'Entered by hand'; k.adv = adv; if (path) k.path = path;
+      k.no = no; k.status = st; k.start = sd; k.end = en; k.version = vr; k.value = vv || undefined; k.file = fileName || k.file || 'Entered by hand'; k.adv = adv; k.summary = val('ksum').trim().slice(0, 1500) || undefined; if (path) k.path = path;
       if (st === 'Signed' && !k.signedOn) k.signedOn = TODAY_ISO;
       if (st !== 'Signed') k.signedOn = undefined;
       if (c) { c.contractNo = no; if (st === 'Signed' && !wasSigned) logA(c, 'Contract ' + no + ' signed.'); else logA(c, 'Contract ' + no + ' updated (' + st + ').'); }
     } else {
-      k = { id: freshId('K-', conts()), cid: c ? c.id : undefined, lead: lead ? lead.id : undefined, no: no, status: st, start: sd, end: en, file: fileName || 'Entered by hand', version: vr, value: vv || undefined, adv: adv };
+      k = { id: freshId('K-', conts()), cid: c ? c.id : undefined, lead: lead ? lead.id : undefined, no: no, status: st, start: sd, end: en, file: fileName || 'Entered by hand', version: vr, value: vv || undefined, adv: adv, summary: val('ksum').trim().slice(0, 1500) || undefined };
       if (path) k.path = path;
       if (st === 'Signed') k.signedOn = TODAY_ISO;
       conts().push(k);

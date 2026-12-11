@@ -29,6 +29,36 @@
     return out.sort();
   }
 
+  // ---- Repeating tasks: Every day / week / month. When a repeating task is done, the next one is created
+  // automatically (same details, next due date). Runs inside save(), so it works wherever a task is completed.
+  var REP = { daily: 'Every day', weekly: 'Every week', monthly: 'Every month' };
+  function isoAdd(iso, kind) {
+    var d = new Date(iso + 'T00:00:00Z');
+    if (kind === 'monthly') { var day = d.getUTCDate(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + 1); var last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate(); d.setUTCDate(Math.min(day, last)); }
+    else d.setUTCDate(d.getUTCDate() + (kind === 'weekly' ? 7 : 1));
+    return d.toISOString().slice(0, 10);
+  }
+  function nextIso(t) { var n = isoAdd(t.due || TODAY_ISO, t.rep); while (n < TODAY_ISO) n = isoAdd(n, t.rep); return n; }
+  function sweep() {
+    if (window.GX_ME && GX_ME.isClient) return;
+    list().forEach(function (t) {
+      if (!REP[t.rep] || t.status !== 'done' || t.nextId) return;
+      var n = { id: nid(), title: t.title, notes: t.notes || '', who: t.who || '', by: t.by || me(), pri: t.pri || 'Medium', due: nextIso(t), status: 'todo', created: TODAY_ISO, rep: t.rep };
+      t.nextId = n.id; list().unshift(n);
+    });
+    (DB.clients || []).forEach(function (c) {
+      (c.tasks || []).forEach(function (t) {
+        if (!REP[t.rep] || t.status !== 'done' || t.nextId) return;
+        var step = t.rep === 'daily' ? 1 : t.rep === 'weekly' ? 7 : 30, due = (+t.due || curDay(c)) + step, cd = curDay(c);
+        while (due < cd) due += step;
+        var n = Object.assign({}, t, { id: nextT(), due: due, status: 'week', doneOn: undefined, evidence: '', answer: '', comments: [], files: [], nextId: undefined });
+        t.nextId = n.id; c.tasks.push(n); logA(c, 'Repeating task created for day ' + due + ': ' + t.title);
+      });
+    });
+  }
+  var _save = save;
+  save = function () { try { sweep(); } catch (e) { } return _save.apply(this, arguments); };
+
   var isOver = function (t) { return t.status !== 'done' && t.due && t.due < TODAY_ISO; };
   var fdue = function (iso) { if (!iso) return 'No date'; var d = new Date(iso + 'T00:00:00'); return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }); };
 
@@ -50,7 +80,7 @@
       else act = '<button class="btn sm" data-a="ttMove" data-v="' + t.id + '|todo">Reopen</button>';
     }
     return '<div class="tt-card' + (t.status === 'done' ? ' tt-done' : '') + '" data-tt="' + t.id + '">' +
-      '<div class="tt-t"><a href="#" data-a="ttOpen" data-v="' + t.id + '">' + esc(t.title) + '</a></div>' +
+      '<div class="tt-t"><a href="#" data-a="ttOpen" data-v="' + t.id + '">' + esc(t.title) + '</a>' + (REP[t.rep] ? ' <span class="faint sm" title="Repeats">↻ ' + REP[t.rep] + '</span>' : '') + '</div>' +
       (t.notes ? '<div class="tt-n">' + esc(t.notes.length > 110 ? t.notes.slice(0, 110) + '…' : t.notes) + '</div>' : '') +
       '<div class="tt-m"><span class="pd ' + (t.pri || 'Medium') + '"></span><span>' + who + '</span><span class="sp"></span>' +
       (t.status === 'done' ? '<span class="faint">Done ' + esc(t.doneOn ? fdue(t.doneOn) : '') + '</span>' : '<span class="' + (isOver(t) ? 'od' : 'faint') + '">' + esc(fdue(t.due)) + (isOver(t) ? ' · overdue' : '') + '</span>') + '</div>' +
@@ -107,7 +137,7 @@
     t.status = p[1];
     if (p[1] === 'done') { t.doneOn = TODAY_ISO; t.doneBy = me(); } else { delete t.doneOn; delete t.doneBy; }
     save(); render();
-    toast(p[1] === 'done' ? 'Marked done: ' + t.title : p[1] === 'progress' ? 'Started: ' + t.title : 'Reopened: ' + t.title);
+    toast(p[1] === 'done' && t.nextId && find(t.nextId) ? 'Marked done. Next one created for ' + fdue(find(t.nextId).due) + ': ' + t.title : p[1] === 'done' ? 'Marked done: ' + t.title : p[1] === 'progress' ? 'Started: ' + t.title : 'Reopened: ' + t.title);
   };
 
   function form(t) {
@@ -117,7 +147,9 @@
       '<label class="f">Details (optional)<textarea id="tt-notes" class="inp" rows="3" style="width:100%">' + esc(t ? t.notes || '' : '') + '</textarea></label>' +
       '<div class="grid g3"><label class="f">Assign to<select id="tt-who"><option value="">Unassigned</option>' + ps.map(function (p) { return '<option ' + (p === cur ? 'selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select></label>' +
       '<label class="f">Due date<input id="tt-due" type="date" value="' + esc(t ? t.due || '' : '') + '"></label>' +
-      '<label class="f">Priority<select id="tt-pri">' + PRI.map(function (p) { return '<option ' + ((t ? t.pri || 'Medium' : 'Medium') === p ? 'selected' : '') + '>' + p + '</option>'; }).join('') + '</select></label></div>';
+      '<label class="f">Priority<select id="tt-pri">' + PRI.map(function (p) { return '<option ' + ((t ? t.pri || 'Medium' : 'Medium') === p ? 'selected' : '') + '>' + p + '</option>'; }).join('') + '</select></label></div>' +
+      '<label class="f">Repeat<select id="tt-rep"><option value="">Does not repeat</option>' + Object.keys(REP).map(function (k) { return '<option value="' + k + '"' + (t && t.rep === k ? ' selected' : '') + '>' + REP[k] + '</option>'; }).join('') + '</select></label>' +
+      '<p class="faint sm" style="margin:-4px 0 0">When a repeating task is marked done, the next one is created with the next due date.</p>';
   }
 
   ACT.ttNew = function () {
@@ -129,8 +161,8 @@
     var title = (el('tt-title').value || '').trim();
     if (!title) { toast('Give the task a name'); return; }
     var who = el('tt-who').value;
-    list().unshift({ id: nid(), title: title, notes: (el('tt-notes').value || '').trim(), who: who, by: me(), pri: el('tt-pri').value, due: el('tt-due').value || '', status: 'todo', created: TODAY_ISO });
-    save(); closeM(); render(); toast(who ? 'Task assigned to ' + who : 'Task added');
+    list().unshift({ id: nid(), title: title, notes: (el('tt-notes').value || '').trim(), who: who, by: me(), pri: el('tt-pri').value, due: el('tt-due').value || '', status: 'todo', created: TODAY_ISO, rep: el('tt-rep').value || undefined });
+    save(); closeM(); render(); toast((who ? 'Task assigned to ' + who : 'Task added'));
   };
 
   ACT.ttOpen = function (id) {
@@ -148,7 +180,7 @@
     var t = find(id); if (!t) return;
     var title = (el('tt-title').value || '').trim(); if (!title) { toast('Give the task a name'); return; }
     var was = t.who;
-    t.title = title; t.notes = (el('tt-notes').value || '').trim(); t.who = el('tt-who').value; t.due = el('tt-due').value || ''; t.pri = el('tt-pri').value;
+    t.title = title; t.notes = (el('tt-notes').value || '').trim(); t.who = el('tt-who').value; t.due = el('tt-due').value || ''; t.pri = el('tt-pri').value; t.rep = el('tt-rep').value || undefined;
     save(); closeM(); render(); toast(t.who && t.who !== was ? 'Reassigned to ' + t.who : 'Saved');
   };
   ACT.ttMove2 = function (id) { closeM(); ACT.ttMove(id + '|done'); };

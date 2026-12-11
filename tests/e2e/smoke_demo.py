@@ -13,6 +13,7 @@ with sync_playwright() as p:
     pg.on('pageerror', lambda e: errs.append('pageerror: %s' % e))
     pg.on('console', lambda m: errs.append('console.error: %s' % m.text) if m.type == 'error' and 'fonts.g' not in m.text and 'ERR_' not in m.text else None)
     pg.route('**/fonts.*/**', lambda r: r.abort())
+    pg.route('**/config.js', lambda r: r.fulfill(body="window.GX_CONFIG={supabaseUrl:'',supabaseAnonKey:'',siteUrl:''}", content_type='application/javascript'))
     pg.goto(BASE); pg.wait_for_selector('#nav .ni', timeout=8000)
     bad = []
     for name in PAGES:

@@ -7,7 +7,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 
   function frame(inner) {
-    root.innerHTML = '<div class="authcard"><img src="' + (window.LOGO_FULL || '') + '" alt="GoXL" class="authlogo">' + inner + '</div>';
+    root.innerHTML = '<div class="authcard"><img src="' + ((window.GXApp && GXApp.logoFull && GXApp.logoFull()) || '') + '" alt="GoXL" class="authlogo">' + inner + '</div>';
     root.classList.add('on');
   }
   function note(msg, bad) { var n = root.querySelector('.authmsg'); if (n) { n.textContent = msg || ''; n.className = 'authmsg' + (bad ? ' bad' : ''); } }

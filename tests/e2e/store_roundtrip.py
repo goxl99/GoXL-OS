@@ -66,6 +66,7 @@ with sync_playwright() as p:
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.route('**/fonts.*/**', lambda r: r.abort())
+    pg.route('**/config.js', lambda r: r.fulfill(body="window.GX_CONFIG={supabaseUrl:'',supabaseAnonKey:'',siteUrl:''}", content_type='application/javascript'))
     pg.goto(BASE); pg.wait_for_selector('#nav .ni')
     pg.evaluate(FAKE)
     res = pg.evaluate("""async () => { try {

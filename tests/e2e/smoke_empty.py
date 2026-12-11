@@ -10,6 +10,7 @@ with sync_playwright() as p:
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.route('**/fonts.*/**', lambda r: r.abort())
+    pg.route('**/config.js', lambda r: r.fulfill(body="window.GX_CONFIG={supabaseUrl:'',supabaseAnonKey:'',siteUrl:''}", content_type='application/javascript'))
     pg.goto(BASE); pg.wait_for_selector('#nav .ni')
     pg.evaluate("""() => { window.GX_DEMO = false; GXApp.setDB({clients:[],leads:[],proposals:[],contracts:[],team:[],expenses:[],comms:[],bills:[],
         notif:{freq:'x',quiet:'y'},users:[],ai:{tier:'default',features:{minutes:true,plan:true,reports:true,assistant:true,support:true},log:[]}}); GXApp.S.cid=GXApp.S.sc=GXApp.S.rc=GXApp.S.dc=null; }""")

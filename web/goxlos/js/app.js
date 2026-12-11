@@ -1769,4 +1769,4 @@ function ddKey(k){const[a,b,c2]=k.split(':');
 ACT.dd=k=>{const o=ddKey(k);if(!o){toast('No detail for this item');return}ddOpen(o)};
 
 {const O=PG.overview;PG.overview=()=>DB.clients.length?O():welcomeHTML()}
-window.GXApp={S,seed,seedAspire,normalize(d){const prev=DB;DB=d;try{ensure()}finally{DB=prev}return d},getDB:()=>DB,setDB(d){DB=d;ensure()},render:()=>render(),logo(){$('#lgw').src=LOGO_WM;$('#lgai').src=LOGO_FULL;$('#lgai').style.height='30px'}};
+window.GXApp={S,seed,seedAspire,normalize(d){const prev=DB;DB=d;try{ensure()}finally{DB=prev}return d},getDB:()=>DB,logoFull:()=>LOGO_FULL,setDB(d){DB=d;ensure()},render:()=>render(),logo(){$('#lgw').src=LOGO_WM;$('#lgai').src=LOGO_FULL;$('#lgai').style.height='30px'}};

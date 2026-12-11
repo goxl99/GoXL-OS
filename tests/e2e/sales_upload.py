@@ -50,7 +50,7 @@ with sync_playwright() as p:
         body = json.loads(req.post_data or '{}'); calls.append(body)
         if mode['fail']: return route.fulfill(status=502, headers={**h, 'content-type': 'application/json'}, body=json.dumps({'error': 'upstream', 'message': 'Claude request failed'}))
         pr = body.get('prompt', '')
-        out = CONTRACT if 'service agreement' in pr else PLAN if 'project plan' in pr else PROPOSAL
+        out = PLAN if pr.startswith('You turn a') else CONTRACT if 'service agreement' in pr else PROPOSAL
         route.fulfill(status=200, headers={**h, 'content-type': 'application/json'}, body=json.dumps({'json': out, 'text': ''}))
     pg.route('**/functions/v1/ai', ai)
     pg.add_init_script('window.__FAKE_SEED=%s;window.__FAKE_USERS=%s;' % (json.dumps(seed), json.dumps(users)))
@@ -127,6 +127,14 @@ with sync_playwright() as p:
     check('the lead files appear in the client documents', sorted(d['kind'] for d in cl['docs']) == ['Contract', 'Proposal'] and all(d['path'].startswith('_sales/') and d['shared'] is False for d in cl['docs']), cl['docs'])
     check('a lead page now shows the project code step done', (pg.evaluate("ACT.openLead('%s')" % nl['id']) or True) and 'GXL-C-0001' in pg.inner_text('#md')); pg.click('#md [data-a=closeM]')
     # ---- build the project plan keeps the advance ----
+    pg.evaluate("ACT.intakeK('%s')" % cl['id']); wait(pg, "document.querySelector('#intt')")
+    check('plan dialog offers both ways, with Fetch from the contract selected', 'Build a new plan' in pg.inner_text('#md') and 'Fetch from the contract' in pg.inner_text('#md') and pg.evaluate("INT.src") == 'contract')
+    check('the saved contract of this client is offered', 'GoXL/2026-27/044' in pg.inner_text('#md') and 'Signed contract file' in pg.inner_text('#md'))
+    pg.fill('#intt', 'Service agreement for Couple Duo. ' * 10); pg.click('[data-a=intExtract]'); wait(pg, "document.querySelector('[data-a=intBack]')")
+    check('contract mode asks Claude to read a signed service agreement', 'signed service agreement' in calls[-1]['prompt'] and 'Service agreement for Couple Duo' in calls[-1]['prompt'], calls[-1]['prompt'][:120])
+    pg.click('[data-a=intBack]'); pg.evaluate("ACT.intSrc('proposal')"); wait(pg, "document.querySelector('#intt')")
+    check('switching back keeps the typed text and shows the proposal wording', 'Service agreement for Couple Duo' in pg.input_value('#intt') and 'Final proposal file' in pg.inner_text('#md') and pg.evaluate("INT.src") == 'proposal')
+    pg.evaluate("ACT.intSrc('contract')"); pg.evaluate("ACT.intSrc('proposal')")
     pg.evaluate("ACT.intake('%s')" % cl['id']); wait(pg, "document.querySelector('#intt')")
     check('Build project plan lists the client with a project code', cl['name'] in pg.inner_text('#intc'))
     pg.fill('#intt', 'Launch plan for Couple Duo. ' * 10); pg.click('[data-a=intExtract]'); wait(pg, "document.body.innerText.includes('Review the plan')"); pg.click('[data-a=intGo]'); time.sleep(0.5)

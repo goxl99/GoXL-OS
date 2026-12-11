@@ -28,15 +28,16 @@
     ['support', 'Messages sent from the client portal. Reply here and the client sees it in their portal.', [
       'Pick a client on the right to open their conversation.',
       'Unread client messages show as a number on the sidebar item.']],
-    ['crm', 'Leads, from first contact to proposal.', [
-      'Add a lead with <b>+ Quick create</b> or from this page, then move it along as the conversation progresses.']],
-    ['proposals', 'Build and send each proposal your own way, then upload the final agreed version here.', [
-      'Click <b>Upload final proposal</b>. GoXL OS reads it and creates the project, stages, deliverables and tasks.',
-      'Check the plan, set the start date and confirm. The client\'s tasks become visible in their portal.']],
-    ['contracts', 'Signed agreements and their dates. Payment milestones feed the invoices.', [
-      'Click <b>+ Add contract</b> to enter a contract by hand, for example for a client who signed before GoXL OS.',
-      'Choose an existing client, or type a new client name to create one. The contract number must be unique and the end date after the start date.',
-      'After saving, create that client\'s login in <b>Users &amp; access</b>.']],
+    ['crm', 'Leads, from first contact to signed contract. A company stays a lead until the contract is signed and the advance is received.', [
+      'Add a lead with <b>+ Quick create</b> or from this page, then move it along as the conversation progresses.',
+      'Open a lead to see its steps: meeting, proposal, contract signed, advance received, project code.']],
+    ['proposals', 'After the meeting, upload the proposal. The details are read from it and the company stays a lead.', [
+      'Click <b>Upload proposal</b> and choose the file (PDF, Word or photo). GoXL OS fills in the company, value, date and advance. Check them and save.',
+      'Once the contract is signed and the advance is in, create the project code, then click <b>Build project plan</b> to create the stages, deliverables and tasks.']],
+    ['contracts', 'Agreements with clients. Sign the contract and record the advance, then create the project code.', [
+      'Click <b>Upload agreement</b> and choose the file. The contract number, dates, value and advance % fill in. Check them and save.',
+      'Mark it <b>Signed</b>, enter the advance received (amount, date, reference) and save, then click <b>Create project code</b>.',
+      'After that, create the client\'s login in <b>Users &amp; access</b>.']],
     ['clients', 'One workspace per client with everything about them in one place.', [
       'Open a client to see their project, tasks, meetings, documents and money.',
       'Use the <b>Portal access</b> tab to create the client\'s login and manage who in their team can sign in.']],
@@ -91,11 +92,13 @@
       'Enter their name and work email, then choose a role.',
       'Keep <b>Send an invitation link</b> selected and click <b>Create user</b>. They get an email and set their own password.']],
     ['Onboard a client who signed before GoXL OS', ['contracts', 'users'], [
-      'Go to <b>Contracts</b> and click <b>+ Add contract</b>. Type the client name, contract number, dates and value.',
+      'Go to <b>Contracts</b> and click <b>+ Add contract</b>. Type the company name, contract number, dates and value, set the status to <b>Signed</b> and enter the advance received.',
+      'Open the contract and click <b>Create project code</b>. That creates the client.',
       'Go to <b>Users &amp; access</b> and click <b>+ New user</b>. Pick the role <b>Client (portal login)</b> and choose that client.',
       'Send the invitation link. The client signs in to their own portal.']],
     ['Start a project from an agreed proposal', ['proposals'], [
-      'Go to <b>Proposals</b> and click <b>Upload final proposal</b>.',
+      'First sign the contract, record the advance and create the project code (from the contract or the lead).',
+      'Go to <b>Proposals</b> and click <b>Build project plan</b>.',
       'Review the plan GoXL OS builds from it, set the start date and confirm.',
       'Open the client to see the project, and create their portal login when ready.']],
     ['Add a meeting transcript', ['meetings'], [

@@ -183,6 +183,32 @@ select t.check(t.n($$select 1 from storage.objects where name like 'cA/%'$$)>=1,
 select t.logout();
 commit;
 
+-- ---- storage: files of leads (_sales folder, before a client exists) ----
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000011','sales@goxl.test');
+insert into profiles (id,email,name,role,status,access,client_id) values
+ ('00000000-0000-0000-0000-000000000011','sales@goxl.test','Sales','Team Member','Active','{"proposals":"edit"}',null);
+insert into storage.objects (bucket_id,name,owner_id) values ('client-files','_sales/u1/proposal.pdf',null);
+begin;
+select t.login('00000000-0000-0000-0000-000000000011');
+select t.check(t.n($$select 1 from storage.objects where name='_sales/u1/proposal.pdf'$$)=1, 'sales editor opens a lead file');
+select t.check(not t.denied($$insert into storage.objects(bucket_id,name) values('client-files','_sales/u2/new.pdf')$$), 'sales editor uploads a lead file');
+select t.check(t.n($$select 1 from storage.objects where name like 'cA/%' or name like '_org/%'$$)=0, 'sales editor cannot open client or company files');
+select t.check(t.denied($$insert into storage.objects(bucket_id,name) values('client-files','cA/u7/x.pdf')$$), 'sales editor cannot upload into a client folder');
+select t.logout();
+commit;
+begin;
+select t.login('00000000-0000-0000-0000-00000000000c');
+select t.check(t.n($$select 1 from storage.objects where name like '_sales/%'$$)=0, 'team member without sales access cannot open lead files');
+select t.check(t.denied($$insert into storage.objects(bucket_id,name) values('client-files','_sales/u3/x.pdf')$$), 'team member without sales access cannot upload lead files');
+select t.logout();
+commit;
+begin;
+select t.login('00000000-0000-0000-0000-00000000000e');
+select t.check(t.n($$select 1 from storage.objects where name like '_sales/%'$$)=0, 'client cannot open lead files');
+select t.check(t.denied($$insert into storage.objects(bucket_id,name) values('client-files','_sales/u4/x.pdf')$$), 'client cannot upload lead files');
+select t.logout();
+commit;
+
 -- ---- guards ----
 begin;
 select t.login('00000000-0000-0000-0000-00000000000a');

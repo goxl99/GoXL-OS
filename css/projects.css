@@ -1,0 +1,2 @@
+/* Projects page: keep the timeline's last axis label (e.g. 180) inside the card so it does not scroll sideways. */
+.gantt{padding-right:18px;box-sizing:border-box}

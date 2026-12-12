@@ -1,0 +1,12 @@
+/* Team task board (Tasks page, "Team tasks" switch). Separate file so css/app.css stays the original preview CSS. */
+.tt-kb .col{flex:1 1 0;width:auto;min-width:250px}
+.tt-card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.tt-card .tt-t a{color:var(--ink);font-weight:500;text-decoration:none;font-size:13.5px}
+.tt-card .tt-t a:hover{text-decoration:underline}
+.tt-card .tt-n{color:var(--ink2);font-size:12.5px;margin-top:4px;line-height:1.4}
+.tt-card .tt-m{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12.5px}
+.tt-card .tt-m .sp{flex:1}
+.tt-card .tt-a{display:flex;gap:6px;margin-top:8px}
+.tt-card.tt-done .tt-t a{text-decoration:line-through;color:var(--ink2)}
+.tt-mode button{min-width:110px}
+@media (max-width:760px){.tt-kb{flex-direction:column}.tt-kb .col{min-width:0;width:100%}}

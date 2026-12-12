@@ -70,3 +70,6 @@ the assistant sends workspace JSON to Anthropic when used. Edge functions are no
 
 ## Client filter
 `js/clientfilter.js`: a "Client" switch in the top bar (staff only, remembered in localStorage) that limits the client pages (overview, tasks, calendar, support, clients, meetings, invoices, payments, expenses, bills, accounts, documents, reports) to one client. `render()` is wrapped: the page is built from a filtered view of `DB.clients`, `expenses` and `bills` (by client id), then the full data is put back at once; any `save()` during that moment is held and run after the restore, so nothing is ever saved filtered. Org-only pages (CRM, proposals, contracts, team, users, settings) and the CA section are not filtered. Team tasks are internal and not tied to a client, so they are not filtered.
+
+## Journey so far
+`web/goxlos/js/journey.js` adds a "Journey so far" card to the top of every client's Overview. The list is `c.journey = [{id, d, t, st}]` inside `clients.data` (no migration): `d` is `YYYY-MM-DD`, `YYYY-MM` or empty, `st` is `done | next | stuck`. It is sorted by date with undated items last. Staff with edit access to Clients can add and remove milestones. Used to record the history of clients who started before GoXL OS.

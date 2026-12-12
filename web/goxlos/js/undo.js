@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   var STACK = [], MAX = 30;
-  var LABEL = { issueInv: 'Invoice issued', payInv: 'Payment recorded', addPay: 'Payment milestone added', savePay: 'Payment plan saved', bSave: 'Invoice saved', invDocUp: 'Document added to an invoice', apExp: 'Expense approved', saveExp: 'Expense or bill added', billSave: 'Bill saved', billDel: 'Bill deleted', billUp: 'Bill uploaded', savePastInv: 'Past invoice added' };
+  var LABEL = { issueInv: 'Invoice issued', payInv: 'Payment recorded', addPay: 'Payment milestone added', savePay: 'Payment plan saved', bSave: 'Invoice saved', invDocUp: 'Document added to an invoice', apExp: 'Expense approved', saveExp: 'Expense or bill added', billSave: 'Bill saved', billDel: 'Bill deleted', billUp: 'Bill uploaded', savePastInv: 'Past invoice added', payEdit: 'Payment corrected', payClear: 'Payment cleared' };
   var bills = function () { return DB.bills || (DB.bills = []); };
   var exps = function () { return DB.expenses || (DB.expenses = []); };
 

@@ -126,7 +126,8 @@ export function metaError(d: any): string {
   if (code === 131030) return "This number is not on the allowed list for the test phone number. Add it in the Meta dashboard.";
   if (code === 132001) return "That template does not exist or is not approved in this language.";
   if (code === 131026) return "The message could not be delivered. The number may not be on WhatsApp.";
-  return String(e.error_user_msg || e.message || "WhatsApp did not accept the message.").slice(0, 300);
+  const msg = String(e.error_user_msg || e.message || "WhatsApp did not accept the message.").slice(0, 300);
+  return Number.isFinite(code) ? `${msg} (Meta code ${code}${e.error_subcode ? "/" + e.error_subcode : ""})` : msg;
 }
 
 /** WHATSAPP_ALERT_NUMBERS: numbers (commas, spaces or new lines between them) that get an alert on WhatsApp.

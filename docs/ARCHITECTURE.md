@@ -54,3 +54,9 @@ See `docs/WHATSAPP.md`: `whatsapp` edge function, `whatsapp_messages` table, `js
 ## Known limits
 No realtime (polling), no streaming AI replies, last-write-wins, CSP needs `'unsafe-inline'` (inline handlers),
 the assistant sends workspace JSON to Anthropic when used. Edge functions are not yet deployed or type-checked.
+
+## Undo for money entries
+`js/undo.js` wraps the finance actions (issue invoice, record payment, payment plan, invoice editor, expenses, bills). It records which records each action changed and Undo restores only those records; a record changed since is left alone. History is per browser session (30 entries). Emails already sent are not recalled.
+
+## Add past invoice
+`js/pastinv.js` adds an "Add past invoice" button (Invoices page and client Invoices tab): client, optional old number, amount, GST, dates, payment received, file. Stored as a normal invoice with `past:true`. Migration `20261211000008_past_invoice_quiet.sql` stops notification emails for past invoices (apply it, otherwise staff and the client may be emailed).

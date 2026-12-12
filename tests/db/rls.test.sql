@@ -225,6 +225,14 @@ select t.check(exists(select 1 from audit_log where changed_keys @> array['answe
 select t.check((select count(*) from notification_queue where kind='invoice' and event='created')>=2, 'new invoices are queued for email');
 begin;
 select t.login('00000000-0000-0000-0000-00000000000a');
+insert into client_items (client_id, kind, key, data) values ('cA','invoice','PAST-1','{"id":"PAST-1","ms":"Old","past":true,"base":100,"paid":0}'::jsonb), ('cA','invoice','NEW-1','{"id":"NEW-1","ms":"Fresh","base":100,"paid":0}'::jsonb);
+select t.logout();
+commit;
+select t.check((select count(*) from notification_queue where key='PAST-1')=0, 'a past invoice is not emailed');
+select t.check((select count(*) from notification_queue where key='NEW-1' and event='created')=1, 'an ordinary new invoice still is');
+delete from client_items where client_id='cA' and key in ('PAST-1','NEW-1');
+begin;
+select t.login('00000000-0000-0000-0000-00000000000a');
 update client_items set data = jsonb_set(data,'{note}','"x"') where client_id='cA' and kind='invoice' and key='INV-001';
 select t.logout();
 commit;

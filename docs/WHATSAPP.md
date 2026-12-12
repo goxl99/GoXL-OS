@@ -23,6 +23,8 @@ from GoXL OS. Outgoing alerts and reminders go out as approved templates.
 | `WHATSAPP_APP_SECRET` | App settings → Basic → App secret |
 | `WHATSAPP_VERIFY_TOKEN` | Any long random string you make up. Paste the same string into Meta's webhook form |
 | `WHATSAPP_API_VERSION` | Optional, default `v23.0` |
+| `WHATSAPP_ALERT_NUMBERS` | Optional. Your own number(s) that get a WhatsApp alert when a client writes, e.g. `9687033999` (10 digits = India, `91` is added). Several: separate with commas |
+| `WHATSAPP_ALERT_TEMPLATE` | Optional. Name of an approved Utility template with one variable (`{{1}}` = the sender's name). Used when you have not written to GoXL's number in the last 24 hours. Language in `WHATSAPP_ALERT_TEMPLATE_LANG` (default `en`) |
 
 ## Meta setup (screens change often; names may differ slightly)
 1. developers.facebook.com → My Apps → Create app → type **Business** → add the **WhatsApp** product, linked to GoXL's Meta business portfolio.
@@ -31,6 +33,12 @@ from GoXL OS. Outgoing alerts and reminders go out as approved templates.
 4. WhatsApp → Configuration → Webhook: Callback URL = `https://<project>.supabase.co/functions/v1/whatsapp/webhook` (also shown in Integrations), Verify token = `WHATSAPP_VERIFY_TOKEN`. Click Verify, then subscribe to the **messages** field.
 5. WhatsApp Manager → Message templates: create the templates GoXL will use (category Utility), for example `task_reminder` with body variables `{{1}}`, `{{2}}`. Wait for approval. Business-started messages can only use approved templates.
 6. Switch the app to **Live** and complete business verification to message real clients beyond the test-number allowlist.
+
+## Alerts on your own WhatsApp
+When a client writes, GoXL OS also WhatsApps each number in `WHATSAPP_ALERT_NUMBERS`: "New WhatsApp message from <client>. Open GoXL OS, Communication, WhatsApp." It names the client, never the text. The "Notify the team" setting switches it off together with the emails.
+- WhatsApp only allows free text for 24 hours after that number last wrote to GoXL's number. Keep the alert alive by sending any message ("hi") to GoXL's number once a day, or add the approved template above so alerts go out at any time (needs a payment method in Meta billing).
+- With neither, the alert is skipped (the message is still stored and the emails still go out). A message that comes from an alert number is never alerted back.
+- Alerts are saved in Communication → WhatsApp as a conversation with your number, so you can see whether they were delivered.
 
 ## Rules worth knowing
 - 24-hour window: after a client's last message, free-text replies work for 24 hours. Then only templates.

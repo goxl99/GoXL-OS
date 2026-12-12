@@ -184,6 +184,65 @@ await t('unknown routes and wrong methods are refused', async () => {
   assert.equal((await handler(new Request('https://x.supabase.co/functions/v1/whatsapp/send'))).status, 405);
 });
 
+// ---------------- alerts on your own WhatsApp number
+await t('alertNumbers: bare Indian numbers get 91, junk and repeats are dropped', () => {
+  assert.deepEqual(lib.alertNumbers('9687033999'), ['919687033999']);
+  assert.deepEqual(lib.alertNumbers('+91 96870 33999, 09687033999 ; 12 ; +44 7700 900123'), ['919687033999', '447700900123']);
+  assert.deepEqual(lib.alertNumbers(''), []); assert.deepEqual(lib.alertNumbers(undefined), []);
+});
+await t('planAlert: text inside 24h, template after, nothing without a template', () => {
+  const now = Date.parse('2026-12-12T12:00:00Z'), tpl = { name: 'new_message_alert', lang: 'en' };
+  const a = lib.planAlert('919687033999', 'Lesoles', '2026-12-12T05:00:00Z', tpl, now);
+  assert.equal(a.ok, true); assert.equal(a.kind, 'text'); assert.match(a.payload.text.body, /Lesoles/);
+  const b = lib.planAlert('919687033999', 'Lesoles', '2026-12-10T05:00:00Z', tpl, now);
+  assert.equal(b.ok, true); assert.equal(b.kind, 'template'); assert.equal(b.payload.template.components[0].parameters[0].text, 'Lesoles');
+  assert.equal(lib.planAlert('919687033999', 'Lesoles', null, null, now).ok, false);
+  assert.equal(lib.planAlert('919687033999', '', '2026-12-12T05:00:00Z', null, now).payload.text.body.includes('someone'), true);
+});
+
+env = { ...ENV, WHATSAPP_ALERT_NUMBERS: '9687033999', WHATSAPP_ALERT_TEMPLATE: 'new_message_alert' };
+reset();
+const al = await import('../../supabase/functions/whatsapp/index.ts?alerts');
+const hookA = (obj) => { const raw = JSON.stringify(obj); return al.handler(new Request('https://x.supabase.co/functions/v1/whatsapp/webhook', { method: 'POST', body: raw, headers: { 'x-hub-signature-256': sign(raw) } })); };
+const graphCalls = () => calls.filter(c => c.url.includes('graph.facebook.com')).map(c => JSON.parse(c.init.body));
+await t('a client message also alerts your own number: names the client, never the text', async () => {
+  calls.length = 0; graph = () => ({ ok: true, body: { messages: [{ id: 'wamid.AL' + calls.length }] } });
+  __tables.whatsapp_messages.push({ id: 50, wa_id: '919687033999', direction: 'in', body: 'hi', status: 'received', ts: new Date().toISOString(), wa_message_id: 'wamid.me' });
+  assert.equal((await hookA(incoming('wamid.C1', 'secret payment details'))).status, 200);
+  const g = graphCalls(); assert.equal(g.length, 1); assert.equal(g[0].to, '919687033999'); assert.equal(g[0].type, 'text');
+  assert.match(g[0].text.body, /Aspire Packaging/); assert.ok(!g[0].text.body.includes('secret payment'));
+  assert.ok(__tables.whatsapp_messages.some(m => m.wa_id === '919687033999' && m.direction === 'out' && m.status === 'sent'));
+});
+await t('after 24h the alert goes as the approved template', async () => {
+  calls.length = 0; __tables.whatsapp_messages = __tables.whatsapp_messages.filter(m => m.direction !== 'in' || m.wa_id !== '919687033999');
+  await hookA(incoming('wamid.C2', 'again'));
+  const g = graphCalls(); assert.equal(g.length, 1); assert.equal(g[0].type, 'template'); assert.equal(g[0].template.name, 'new_message_alert');
+  assert.equal(g[0].template.components[0].parameters[0].text, 'Aspire Packaging');
+});
+await t('your own message to GoXL is not alerted back to you, and a retry does not alert twice', async () => {
+  calls.length = 0;
+  await hookA(incoming('wamid.ME', 'hello from owner', '919687033999'));
+  await hookA(incoming('wamid.C2', 'again'));
+  assert.equal(graphCalls().length, 0);
+});
+await t('a failed alert never fails the webhook (the message is still stored)', async () => {
+  graph = () => ({ ok: false, body: { error: { code: 131047, message: 'window' } } });
+  assert.equal((await hookA(incoming('wamid.C3', 'x'))).status, 200);
+  assert.ok(__tables.whatsapp_messages.some(m => m.wa_message_id === 'wamid.C3'));
+  graph = () => ({ ok: true, body: { messages: [{ id: 'wamid.OUT1' }] } });
+});
+await t('team alerts switched off in settings also stops the WhatsApp alert', async () => {
+  __tables.settings.push({ key: 'notify', data: { enabled: false } }); calls.length = 0;
+  await hookA(incoming('wamid.C4', 'x')); assert.equal(graphCalls().length, 0);
+  __tables.settings = __tables.settings.filter(x => x.key !== 'notify');
+});
+await t('without WHATSAPP_ALERT_NUMBERS nothing extra is sent', async () => {
+  env = { ...ENV }; const none = await import('../../supabase/functions/whatsapp/index.ts?none'); calls.length = 0;
+  const raw = JSON.stringify(incoming('wamid.C5', 'x'));
+  await none.handler(new Request('https://x.supabase.co/functions/v1/whatsapp/webhook', { method: 'POST', body: raw, headers: { 'x-hub-signature-256': sign(raw) } }));
+  assert.equal(graphCalls().length, 0);
+});
+
 // ---------------- not configured (separate module instance, empty secrets)
 env = { ...ENV, WHATSAPP_TOKEN: '', WHATSAPP_PHONE_NUMBER_ID: '', WHATSAPP_APP_SECRET: '', WHATSAPP_VERIFY_TOKEN: '' };
 reset();

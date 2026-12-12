@@ -6,10 +6,12 @@
 //                  last message) or an approved template through the Cloud API
 //   POST /status   signed-in person with Communication access -> which secrets are set (never the values)
 // Secrets (Supabase Edge Function Secrets, never in the browser): WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID,
-// WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN. Optional: WHATSAPP_API_VERSION, RESEND_API_KEY (alert emails).
+// WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN. Optional: WHATSAPP_API_VERSION, RESEND_API_KEY (alert emails),
+// WHATSAPP_ALERT_NUMBERS (your own numbers that get a WhatsApp alert), WHATSAPP_ALERT_TEMPLATE (approved template for
+// alerts after 24h, one variable = the sender's name; optional language in WHATSAPP_ALERT_TEMPLATE_LANG, default en).
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/cors.ts";
-import { clientFor, digits, lowerThan, metaError, parseWebhook, planSend, same, signatureOk } from "./lib.ts";
+import { alertNumbers, clientFor, digits, last10, lowerThan, metaError, parseWebhook, planAlert, planSend, same, signatureOk } from "./lib.ts";
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -21,6 +23,8 @@ const VERIFY = Deno.env.get("WHATSAPP_VERIFY_TOKEN") ?? "";
 const API = `https://graph.facebook.com/${Deno.env.get("WHATSAPP_API_VERSION") ?? "v23.0"}`;
 const RESEND = Deno.env.get("RESEND_API_KEY") ?? "";
 const FROM = Deno.env.get("NOTIFY_FROM") ?? "GoXL OS <notifications@send.goxl.in>";
+const ALERT_TO = alertNumbers(Deno.env.get("WHATSAPP_ALERT_NUMBERS"));
+const ALERT_TPL = Deno.env.get("WHATSAPP_ALERT_TEMPLATE") ? { name: Deno.env.get("WHATSAPP_ALERT_TEMPLATE")!, lang: Deno.env.get("WHATSAPP_ALERT_TEMPLATE_LANG") ?? "en" } : null;
 const SITE = Deno.env.get("SITE_URL") ?? "https://www.goxl.in/goxlos/";
 const TEAM_ROLES = ["Super Admin", "Founder / Director", "Project Manager"];
 
@@ -65,6 +69,7 @@ async function handleWebhook(req: Request): Promise<Response> {
     await db.from("whatsapp_messages").update({ status: s.status, error: s.error }).eq("wa_message_id", s.wa_message_id).in("status", lowerThan(s.status));
   }
   if (fresh.length) await alertTeam(fresh).catch((e) => console.error("alert failed", String(e)));
+  if (fresh.length) await alertPhones(fresh).catch((e) => console.error("phone alert failed", String(e)));
   return new Response("ok");
 }
 
@@ -106,6 +111,32 @@ async function alertTeam(fresh: { wa_id: string; profile_name: string | null }[]
     const html = `<div style="font:15px/1.5 system-ui,sans-serif;color:#1b3a2d"><p><b>New WhatsApp message</b> from ${esc(name)}</p>` +
       `<p><a href="${esc(SITE)}">Open GoXL OS</a> and go to Communication, WhatsApp.</p></div>`;
     await sendMails(to.map((email) => ({ from: FROM, to: [email], subject, html })));
+  }
+}
+
+// WhatsApp the owner's own number(s) that something arrived. Names the person, never the message text. A message that
+// comes from one of those numbers is not alerted (that is you writing to GoXL, and it also opens the 24-hour window).
+async function alertPhones(fresh: { wa_id: string; profile_name: string | null }[]) {
+  if (!ALERT_TO.length || !TOKEN || !PHONE_ID) return;
+  const { data: on } = await db.from("settings").select("data").eq("key", "notify").maybeSingle();
+  if (on?.data?.enabled === false) return;
+  const { data: ct } = await db.from("settings").select("data").eq("key", "db.contacts").maybeSingle();
+  const { data: clients } = await db.from("clients").select("id,name");
+  const seen = new Set<string>();
+  for (const m of fresh) {
+    if (seen.has(m.wa_id) || ALERT_TO.some((n) => last10(n) === last10(m.wa_id))) continue;
+    seen.add(m.wa_id);
+    const name = (clients ?? []).find((c) => c.id === clientFor(m.wa_id, ct?.data?.v))?.name ?? m.profile_name ?? `+${m.wa_id}`;
+    for (const to of ALERT_TO) {
+      const { data: last } = await db.from("whatsapp_messages").select("ts").eq("wa_id", to).eq("direction", "in").order("ts", { ascending: false }).limit(1).maybeSingle();
+      const plan = planAlert(to, name, last?.ts ?? null, ALERT_TPL);
+      if (!plan.ok) { console.error("phone alert skipped", plan.code); continue; }
+      const r = await fetch(`${API}/${PHONE_ID}/messages`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" }, body: JSON.stringify(plan.payload) }).catch(() => null);
+      const d = r ? await r.json().catch(() => ({})) : {};
+      const wamid = d?.messages?.[0]?.id;
+      if (!r || !r.ok || !wamid) { console.error("phone alert failed", r ? metaError(d) : "unreachable"); continue; }
+      await db.from("whatsapp_messages").insert({ wa_id: plan.to, direction: "out", body: plan.stored, kind: plan.kind, wa_message_id: wamid, status: "sent" });
+    }
   }
 }
 

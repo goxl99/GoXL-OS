@@ -128,3 +128,24 @@ export function metaError(d: any): string {
   if (code === 131026) return "The message could not be delivered. The number may not be on WhatsApp.";
   return String(e.error_user_msg || e.message || "WhatsApp did not accept the message.").slice(0, 300);
 }
+
+/** WHATSAPP_ALERT_NUMBERS: numbers (commas, spaces or new lines between them) that get an alert on WhatsApp.
+ *  A bare 10-digit number is taken as Indian and gets 91 in front. Invalid or repeated entries are dropped. */
+export function alertNumbers(raw: unknown): string[] {
+  const out: string[] = [];
+  for (const part of String(raw ?? "").split(/[,;\n]+/)) {
+    let d = digits(part);
+    if (d.length === 10) d = "91" + d;
+    if (d.length >= 7 && d.length <= 15 && !out.some((x) => last10(x) === last10(d))) out.push(d);
+  }
+  return out;
+}
+
+/** The alert for one number. Free text works only inside 24h of that number's last message to GoXL; after that it
+ *  needs the approved template (one variable: the sender's name). With neither, the alert cannot go out. */
+export function planAlert(to: string, name: string, lastInbound: string | null, template: { name: string; lang: string } | null, now = Date.now()): SendPlan {
+  const who = String(name || "someone").replace(/\s+/g, " ").trim().slice(0, 80) || "someone";
+  const text = planSend({ to, text: `New WhatsApp message from ${who}. Open GoXL OS, Communication, WhatsApp.` }, lastInbound, now);
+  if (text.ok || !template) return text;
+  return planSend({ to, template: template.name, lang: template.lang, params: [who] }, lastInbound, now);
+}

@@ -60,3 +60,7 @@ the assistant sends workspace JSON to Anthropic when used. Edge functions are no
 
 ## Add past invoice
 `js/pastinv.js` adds an "Add past invoice" button (Invoices page and client Invoices tab): client, optional old number, amount, GST, dates, payment received, file. Stored as a normal invoice with `past:true`. Migration `20261211000008_past_invoice_quiet.sql` stops notification emails for past invoices (apply it, otherwise staff and the client may be emailed).
+
+## Accounts: expense groups and the CA section
+- `ECGRP` in app.js groups the expense categories (`ECATS` is the flat list used by the scan prompts). Expenses in `Assets`/`Equipment` carry a `dep` (asset class for depreciation; rates are only a label, the CA confirms them). Bills scanned inside "New expense" are stored in `_org` like bills uploaded on the Bills page, so they can go into the CA pack.
+- `js/ca.js`: the CA section, opened from Accounts overview (no separate permission: it uses `accdash`). One record per month in `DB.cabatches` (org_items kind `cabatch`, id `YYYY-MM`; year-end ticks use id `FY2026-27`), migration `20261212000001_ca_batches.sql`. Month data (invoices by invoice date, payments by paid-on date, expenses and bills by date) is calculated live, never stored. "Download CA pack" builds an `.xlsx` and a zip in the browser (store-only zip, CRC32) and fetches each stored bill/proof through `GXFiles.url`; entries without a stored file are listed in `Missing files.txt`.

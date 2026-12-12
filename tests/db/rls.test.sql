@@ -384,6 +384,38 @@ select t.check(cardinality(public.readable_kinds()) = 0, 'a disabled login reads
 select t.logout();
 commit;
 
+-- ---- CA batches (org_items kind cabatch, page "accdash") ----
+update profiles set access = access || '{"accdash":"edit"}' where email='fin@goxl.test';
+begin;
+select t.login('00000000-0000-0000-0000-00000000000d');
+insert into org_items (kind,key,data) values ('cabatch','2026-11','{"id":"2026-11","status":"Collecting","checks":{},"queries":[]}');
+select t.check(t.n($$select 1 from org_items where kind='cabatch'$$)=1, 'Finance with Accounts overview edit can add and read a CA batch');
+update org_items set data = data || '{"status":"Ready"}' where kind='cabatch' and key='2026-11';
+select t.check((select data->>'status' from org_items where kind='cabatch')='Ready', 'Finance can change the CA batch status');
+select t.logout();
+commit;
+begin;
+select t.login('00000000-0000-0000-0000-00000000000c');
+select t.check(t.n($$select 1 from org_items where kind='cabatch'$$)=0, 'Team Member (no Accounts overview access) cannot see CA batches');
+select t.check(t.denied($$insert into org_items (kind,key,data) values ('cabatch','2026-10','{"id":"2026-10"}')$$), 'Team Member cannot add a CA batch');
+select t.logout();
+commit;
+begin;
+select t.login('00000000-0000-0000-0000-00000000000e');
+select t.check(t.n($$select 1 from org_items where kind='cabatch'$$)=0, 'a client login cannot see CA batches');
+select t.check(t.denied($$insert into org_items (kind,key,data) values ('cabatch','2026-09','{"id":"2026-09"}')$$), 'a client login cannot add a CA batch');
+select t.logout();
+commit;
+update profiles set access = access || '{"accdash":"view"}' where email='fin@goxl.test';
+begin;
+select t.login('00000000-0000-0000-0000-00000000000d');
+select t.check(t.n($$select 1 from org_items where kind='cabatch'$$)=1, 'view access can read the CA batch');
+select t.check(t.denied($$insert into org_items (kind,key,data) values ('cabatch','2026-08','{"id":"2026-08"}')$$), 'view access cannot add a CA batch');
+select t.logout();
+commit;
+delete from org_items where kind='cabatch';
+update profiles set access = access - 'accdash' where email='fin@goxl.test';
+
 -- ---- ordering ----
 select t.check((select array_agg(key order by seq) from client_items where client_id='cA' and kind='invoice')=array['INV-001','INV-002'], 'seq preserves insertion order');
 

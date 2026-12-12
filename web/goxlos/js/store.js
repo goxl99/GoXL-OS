@@ -11,7 +11,7 @@
 
   // client arrays -> client_items.kind, company arrays -> org_items.kind
   var CK = { tasks: 'task', meetings: 'meeting', invoices: 'invoice', docs: 'doc', activity: 'activity', support: 'support', sessions: 'session' };
-  var OK = { leads: 'lead', proposals: 'proposal', contracts: 'contract', team: 'team', expenses: 'expense', comms: 'comm', bills: 'bill', ttasks: 'ttask' };
+  var OK = { leads: 'lead', proposals: 'proposal', contracts: 'contract', team: 'team', expenses: 'expense', comms: 'comm', bills: 'bill', ttasks: 'ttask', cabatches: 'cabatch' };
   var NEWEST = { ttask: 1, lead: 1, expense: 1, comm: 1, doc: 1, activity: 1, bill: 1 };      // arrays the app builds with unshift()
   var KEYLESS = { doc: 1, activity: 1, support: 1, comm: 1 };                          // no natural id: we add _k
   var KEYFIELD = { team: 'n', session: 'n' };                                          // everything else uses .id
@@ -80,7 +80,7 @@
 
   function buildDB(r) {
     var D = {
-      clients: [], leads: [], proposals: [], contracts: [], team: [], expenses: [], comms: [], bills: [], ttasks: [],
+      clients: [], leads: [], proposals: [], contracts: [], team: [], expenses: [], comms: [], bills: [], ttasks: [], cabatches: [],
       notif: { freq: 'Day before and on the due day', quiet: '21:00 to 08:00' },
       users: [],
       ai: { tier: 'default', features: { minutes: true, plan: true, reports: true, assistant: true, support: true }, log: [] }

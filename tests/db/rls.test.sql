@@ -416,6 +416,43 @@ commit;
 delete from org_items where kind='cabatch';
 update profiles set access = access - 'accdash' where email='fin@goxl.test';
 
+-- ---- Meeting requests and session input by a client login ----
+begin;
+select t.login('00000000-0000-0000-0000-00000000000e');
+insert into client_items (client_id,kind,key,data) values ('cA','meeting','M-REQ1','{"id":"M-REQ1","title":"Pricing","status":"Requested","from":"client"}');
+select t.check(t.n($$select 1 from client_items where key='M-REQ1'$$)=1, 'a client can request a meeting and sees their request');
+select t.check(t.denied($$insert into client_items (client_id,kind,key,data) values ('cA','meeting','M-REQ2','{"id":"M-REQ2","title":"x","status":"Scheduled","from":"client"}')$$), 'a client cannot create an already-scheduled meeting');
+select t.check(t.denied($$insert into client_items (client_id,kind,key,data) values ('cB','meeting','M-REQ3','{"id":"M-REQ3","title":"x","status":"Requested","from":"client"}')$$), 'a client cannot request a meeting for another client');
+select t.check(t.denied($$update client_items set data = data || '{"status":"Scheduled"}' where key='M-REQ1'$$), 'a client cannot confirm their own request');
+select t.logout();
+commit;
+begin;
+select t.login('00000000-0000-0000-0000-00000000000f');
+select t.check(t.n($$select 1 from client_items where key='M-REQ1'$$)=0, 'another client does not see the request');
+select t.logout();
+commit;
+insert into client_items (client_id,kind,key,data) values ('cA','session','S-9','{"n":9,"topic":"Review","status":"Completed","decisions":[{"t":"Start in March","ack":null,"by":"goxl"}],"fb":null,"notes":"internal"}');
+begin;
+select t.login('00000000-0000-0000-0000-00000000000e');
+update client_items set data = jsonb_set(data,'{decisions,0,ack}','"2026-12-12"') where key='S-9';
+select t.check((select data->'decisions'->0->>'ack' from client_items where key='S-9')='2026-12-12', 'a client can confirm a decision');
+update client_items set data = jsonb_set(data,'{decisions}', (data->'decisions') || '[{"t":"Send samples","by":"client","ack":"2026-12-12"}]'::jsonb) where key='S-9';
+select t.check((select jsonb_array_length(data->'decisions') from client_items where key='S-9')=2, 'a client can add their own decision');
+update client_items set data = data || '{"fb":{"rating":"Good","c":"Useful","date":"2026-12-12"}}' where key='S-9';
+select t.check((select data->'fb'->>'rating' from client_items where key='S-9')='Good', 'a client can review a session');
+select t.check(t.denied($$update client_items set data = jsonb_set(data,'{decisions,0,t}','"Changed"') where key='S-9'$$), 'a client cannot rewrite a GoXL decision');
+select t.check(t.denied($$update client_items set data = jsonb_set(data,'{decisions}', (data->'decisions') || '[{"t":"fake","by":"goxl"}]'::jsonb) where key='S-9'$$), 'a client cannot add a decision as GoXL');
+select t.check(t.denied($$update client_items set data = data || '{"topic":"Other"}' where key='S-9'$$), 'a client cannot change the session topic');
+select t.check(t.denied($$update client_items set data = data || '{"fb":{"rating":"Great"}}' where key='S-9'$$), 'an invalid rating is refused');
+select t.logout();
+commit;
+begin;
+select t.login('00000000-0000-0000-0000-00000000000f');
+select t.check(t.n($$select 1 from client_items where key='S-9'$$)=0, 'another client does not see the session');
+select t.logout();
+commit;
+delete from client_items where key in ('M-REQ1','S-9');
+
 -- ---- ordering ----
 select t.check((select array_agg(key order by seq) from client_items where client_id='cA' and kind='invoice')=array['INV-001','INV-002'], 'seq preserves insertion order');
 

@@ -113,6 +113,17 @@ with sync_playwright() as p:
     check('threads for a number without country code are still found by last 10 digits', 'Asha Foods' in pg.evaluate("[...document.querySelectorAll('.wa-li b')].map(x=>x.textContent)"))
     pg.evaluate("DB.contacts.c.c1.phone='+91 98765 43210'; render()")
 
+    # ---- team members: Contacts rows, a thread, and a task reminder
+    pg.evaluate("DB.team=[{n:'Aarya Kapoor',role:'Research and QA',dept:'Delivery',access:'Team Member'}]; DB.clients[0].tasks=[{id:'T1',title:'Balance sheet, review',owner:'GoXL',who:'Aarya Kapoor',due:3,status:'todo'}]; S.ct='contacts'; render()")
+    check('Contacts lists the GoXL team', 'Aarya Kapoor' in pg.inner_text('#main') and 'GoXL team' in pg.inner_text('#main'))
+    pg.evaluate("tmSet(0,'phone','+91 90000 11111'); tmSet(0,'wa',true); S.ct='wa'; render()")
+    pg.evaluate("GXWA.state.sel='919000011111'; render()")
+    check('team member with a saved number appears as a conversation', 'Aarya Kapoor' in pg.evaluate("[...document.querySelectorAll('.wa-li b')].map(x=>x.textContent)"))
+    check('team number is stored in contacts', pg.evaluate("DB.contacts.t['Aarya Kapoor'].phone") == '+91 90000 11111')
+    pg.click('.wa-li:has-text("Aarya Kapoor")'); wait(pg, "document.querySelector('[data-a=waRemind]')")
+    pg.click('[data-a=waRemind]'); time.sleep(0.3)
+    check('no window yet: reminder fills the template variables without commas inside the task', pg.evaluate("document.querySelector('#wa-tp').value").startswith('Aarya, Balance sheet - review (Asha Foods) due '), pg.evaluate("(document.querySelector('#wa-tp')||{}).value"))
+
     # ---- Integrations card
     pg.evaluate("go('integrations')"); wait(pg, "document.querySelector('.wa-info')", 8)
     card = pg.evaluate("[...document.querySelectorAll('#main .card h3')].find(h=>/^WhatsApp/.test(h.textContent.trim())).textContent")

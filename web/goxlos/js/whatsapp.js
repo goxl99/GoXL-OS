@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   var $ = function (s) { return document.querySelector(s); };
-  var WA = { rows: [], loaded: false, loading: false, err: '', setup: true, sel: null, draft: {}, tplMode: false, busy: false, unread: 0, status: null };
+  var WA = { rows: [], loaded: false, loading: false, err: '', setup: true, sel: null, draft: {}, tplMode: false, tp: '', busy: false, unread: 0, status: null };
   var DAY = 24 * 60 * 60 * 1000;
   var d10 = function (s) { return String(s || '').replace(/\D/g, '').slice(-10); };
   var dig = function (s) { return String(s || '').replace(/\D/g, ''); };
@@ -64,12 +64,15 @@
     var map = {}, byPhone = {};
     WA.rows.forEach(function (m) { (map[m.wa_id] = map[m.wa_id] || { wa: m.wa_id, msgs: [] }).msgs.push(m); });
     DB.clients.forEach(function (c) { var k = DB.contacts && DB.contacts.c && DB.contacts.c[c.id]; if (k && d10(k.phone).length >= 7) byPhone[d10(k.phone)] = c; });
+    var teamBy = {};
+    (DB.team || []).forEach(function (m) { var k = DB.contacts && DB.contacts.t && DB.contacts.t[m.n]; if (k && d10(k.phone).length >= 7) teamBy[d10(k.phone)] = m; });
     var out = Object.keys(map).map(function (id) {
       var t = map[id]; t.msgs.sort(function (a, b) { return a.ts < b.ts ? -1 : 1; });
       t.client = byPhone[d10(t.wa)] || null;
+      t.team = t.client ? null : (teamBy[d10(t.wa)] || null);
       var named = t.msgs.filter(function (m) { return m.profile_name; }).pop();
-      t.name = t.client ? t.client.name : (named ? named.profile_name : '+' + t.wa);
-      t.who = t.client ? (t.client.founder || '') : (named ? '+' + t.wa : '');
+      t.name = t.client ? t.client.name : t.team ? t.team.n : (named ? named.profile_name : '+' + t.wa);
+      t.who = t.client ? (t.client.founder || '') : t.team ? 'GoXL team' : (named ? '+' + t.wa : '');
       t.unread = t.msgs.filter(function (m) { return m.direction === 'in' && !m.read_at; }).length;
       t.last = t.msgs[t.msgs.length - 1];
       return t;
@@ -77,6 +80,10 @@
     DB.clients.forEach(function (c) {
       var k = DB.contacts && DB.contacts.c && DB.contacts.c[c.id], p = k ? dig(k.phone) : '';
       if (p.length >= 7 && !out.some(function (t) { return d10(t.wa) === d10(p); })) out.push({ wa: p, msgs: [], client: c, name: c.name, who: c.founder || '', unread: 0, last: null });
+    });
+    (DB.team || []).forEach(function (m) {
+      var k = DB.contacts && DB.contacts.t && DB.contacts.t[m.n], p = k ? dig(k.phone) : '';
+      if (p.length >= 7 && !out.some(function (t) { return d10(t.wa) === d10(p); })) out.push({ wa: p, msgs: [], client: null, team: m, name: m.n, who: 'GoXL team', unread: 0, last: null });
     });
     out.sort(function (a, b) { if (!!a.last !== !!b.last) return a.last ? -1 : 1; if (a.last) return a.last.ts < b.last.ts ? 1 : -1; return a.name < b.name ? -1 : 1; });
     return out;
@@ -100,13 +107,15 @@
     var tpl = ((function () { try { return localStorage.getItem('gxos.wa.tpl') || ''; } catch (e) { return ''; } })());
     var tplForm = '<div class="grid g3"><label class="f">Approved template name<input id="wa-tn" value="' + esc(tpl) + '" placeholder="e.g. task_reminder" autocomplete="off"></label>' +
       '<label class="f">Language code<input id="wa-tl" value="en" autocomplete="off"></label>' +
-      '<label class="f">Variables, separated by commas<input id="wa-tp" placeholder="Fenil, Balance sheet" autocomplete="off"></label></div>' +
+      '<label class="f">Variables, separated by commas<input id="wa-tp" value="' + esc(WA.tp || '') + '" placeholder="Fenil, Balance sheet" autocomplete="off"></label></div>' +
       '<div class="row"><button class="btn pri" data-a="waSendTpl"' + (WA.busy ? ' disabled' : '') + '>Send template</button><span class="faint sm">Only templates approved by Meta can start or restart a conversation.</span></div>';
+    var remind = t.team ? '<div class="row" style="margin:8px 0"><button class="btn sm" data-a="waRemind">Insert task reminder</button><span class="faint sm">Fills in ' + esc(t.team.n.split(' ')[0]) + '\'s open tasks. Edit before sending.</span></div>' : '';
+    if (t.team && !(DB.contacts.t[t.team.n] || {}).wa) warn += '<p class="faint sm">Not marked as agreed to WhatsApp in Contacts. Tick it once ' + esc(t.team.n.split(' ')[0]) + ' is fine with reminders here.</p>';
     if (!open || WA.tplMode) {
-      return warn + (open ? '' : '<p class="sm" style="margin:8px 0">' + (lastIn(t) ? 'It has been more than 24 hours since ' + esc(t.name) + ' last wrote, so WhatsApp only allows an approved template.' : 'Nothing has been received from this number yet, so WhatsApp only allows an approved template to start the conversation.') + '</p>') + tplForm +
+      return warn + remind + (open ? '' : '<p class="sm" style="margin:8px 0">' + (lastIn(t) ? 'It has been more than 24 hours since ' + esc(t.name) + ' last wrote, so WhatsApp only allows an approved template.' : 'Nothing has been received from this number yet, so WhatsApp only allows an approved template to start the conversation.') + '</p>') + tplForm +
         (open ? '<p class="sm"><a href="#" data-a="waTplMode" data-v="0">Write a normal message instead</a></p>' : '');
     }
-    return warn + '<textarea id="wa-t" class="inp" rows="3" style="width:100%" placeholder="Write a reply" oninput="GXWA.draft(this.value)">' + esc(WA.draft[t.wa] || '') + '</textarea>' +
+    return warn + remind + '<textarea id="wa-t" class="inp" rows="3" style="width:100%" placeholder="Write a reply" oninput="GXWA.draft(this.value)">' + esc(WA.draft[t.wa] || '') + '</textarea>' +
       '<div class="row" style="margin-top:8px"><button class="btn pri" data-a="waSend"' + (WA.busy ? ' disabled' : '') + '>' + (WA.busy ? 'Sending…' : 'Send on WhatsApp') + '</button>' +
       '<span class="faint sm">You can reply freely until ' + fmt(Date.parse(lastIn(t).ts) + DAY) + '. <a href="#" data-a="waTplMode" data-v="1">Use a template</a></span></div>';
   }
@@ -161,7 +170,7 @@
     WA.busy = true; render();
     try {
       await call('send', Object.assign({ to: t.wa }, body));
-      WA.draft[t.wa] = ''; WA.tplMode = false; toast('Sent on WhatsApp');
+      WA.draft[t.wa] = ''; WA.tp = ''; WA.tplMode = false; toast('Sent on WhatsApp');
       WA.busy = false; await load();
     } catch (e) {
       WA.busy = false;
@@ -170,6 +179,16 @@
       render();
     }
   }
+  ACT.waRemind = function () {
+    var t = current(); if (!t || !t.team) return;
+    var first = t.team.n.split(' ')[0], mine = allTasks().filter(function (x) { return x.t.who === t.team.n && x.t.status !== 'done'; })
+      .sort(function (a, b) { return dayDate(a.c, a.t.due) - dayDate(b.c, b.t.due); }).slice(0, 5);
+    if (!mine.length) { toast(first + ' has no open tasks'); return; }
+    var line = function (x, sep) { return x.t.title + ' (' + x.c.name + ') due ' + fd(dayDate(x.c, x.t.due)); };
+    if (WA.tplMode || !windowOpen(t)) WA.tp = [first, mine.map(function (x) { return line(x).replace(/,/g, ' -'); }).join('; ')].join(', ');
+    else WA.draft[t.wa] = 'Hi ' + first + ', a quick reminder from GoXL OS about your open tasks:\n' + mine.map(function (x) { return '• ' + line(x); }).join('\n') + '\nPlease update the status in GoXL OS when done.';
+    render();
+  };
   ACT.waSend = function () { var el = $('#wa-t'); var text = el ? el.value.trim() : ''; if (!text) { toast('Write a message first'); return; } send({ text: text }); };
   ACT.waSendTpl = function () {
     var name = ($('#wa-tn') || {}).value || '', lang = ($('#wa-tl') || {}).value || 'en', ps = ($('#wa-tp') || {}).value || '';

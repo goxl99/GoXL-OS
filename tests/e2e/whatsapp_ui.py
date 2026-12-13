@@ -124,6 +124,9 @@ with sync_playwright() as p:
     pg.click('[data-a=waRemind]'); time.sleep(0.3)
     check('no window yet: reminder fills the template variables without commas inside the task', pg.evaluate("document.querySelector('#wa-tp').value").startswith('Aarya, Balance sheet - review (Asha Foods) due '), pg.evaluate("(document.querySelector('#wa-tp')||{}).value"))
 
+    pg.evaluate("DB.team=[]; DB.users=[{id:'u1',name:'Sumit Suman',role:'Project Manager',status:'Active'},{id:'u2',name:'Old Hand',role:'Team Member',status:'Disabled'}]; S.ct='contacts'; render()")
+    check('team list also comes from sign-in users (live data), skipping disabled ones', 'Sumit Suman' in pg.inner_text('#main') and 'Old Hand' not in pg.inner_text('#main'))
+
     # ---- Integrations card
     pg.evaluate("go('integrations')"); wait(pg, "document.querySelector('.wa-info')", 8)
     card = pg.evaluate("[...document.querySelectorAll('#main .card h3')].find(h=>/^WhatsApp/.test(h.textContent.trim())).textContent")

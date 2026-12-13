@@ -65,7 +65,7 @@
     WA.rows.forEach(function (m) { (map[m.wa_id] = map[m.wa_id] || { wa: m.wa_id, msgs: [] }).msgs.push(m); });
     DB.clients.forEach(function (c) { var k = DB.contacts && DB.contacts.c && DB.contacts.c[c.id]; if (k && d10(k.phone).length >= 7) byPhone[d10(k.phone)] = c; });
     var teamBy = {};
-    (DB.team || []).forEach(function (m) { var k = DB.contacts && DB.contacts.t && DB.contacts.t[m.n]; if (k && d10(k.phone).length >= 7) teamBy[d10(k.phone)] = m; });
+    teamPeople().forEach(function (m) { var k = DB.contacts && DB.contacts.t && DB.contacts.t[m.n]; if (k && d10(k.phone).length >= 7) teamBy[d10(k.phone)] = m; });
     var out = Object.keys(map).map(function (id) {
       var t = map[id]; t.msgs.sort(function (a, b) { return a.ts < b.ts ? -1 : 1; });
       t.client = byPhone[d10(t.wa)] || null;
@@ -81,7 +81,7 @@
       var k = DB.contacts && DB.contacts.c && DB.contacts.c[c.id], p = k ? dig(k.phone) : '';
       if (p.length >= 7 && !out.some(function (t) { return d10(t.wa) === d10(p); })) out.push({ wa: p, msgs: [], client: c, name: c.name, who: c.founder || '', unread: 0, last: null });
     });
-    (DB.team || []).forEach(function (m) {
+    teamPeople().forEach(function (m) {
       var k = DB.contacts && DB.contacts.t && DB.contacts.t[m.n], p = k ? dig(k.phone) : '';
       if (p.length >= 7 && !out.some(function (t) { return d10(t.wa) === d10(p); })) out.push({ wa: p, msgs: [], client: null, team: m, name: m.n, who: 'GoXL team', unread: 0, last: null });
     });

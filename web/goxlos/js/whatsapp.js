@@ -60,19 +60,26 @@
   }
 
   /* ---------------------------------------------------------------- threads */
+  /* team members (from sign-ins) and "Other people" added in Contacts: { n: name, role, k: their contact record } */
+  function people() {
+    var c = DB.contacts || {}, out = [];
+    teamPeople().forEach(function (m) { var k = c.t && c.t[m.n]; if (k) out.push({ n: m.n, role: m.role, k: k }); });
+    (c.o || []).forEach(function (o) { if (o.name) out.push({ n: o.name, role: '', k: o }); });
+    return out;
+  }
   function threads() {
     var map = {}, byPhone = {};
     WA.rows.forEach(function (m) { (map[m.wa_id] = map[m.wa_id] || { wa: m.wa_id, msgs: [] }).msgs.push(m); });
     DB.clients.forEach(function (c) { var k = DB.contacts && DB.contacts.c && DB.contacts.c[c.id]; if (k && d10(k.phone).length >= 7) byPhone[d10(k.phone)] = c; });
     var teamBy = {};
-    teamPeople().forEach(function (m) { var k = DB.contacts && DB.contacts.t && DB.contacts.t[m.n]; if (k && d10(k.phone).length >= 7) teamBy[d10(k.phone)] = m; });
+    people().forEach(function (m) { if (d10(m.k.phone).length >= 7) teamBy[d10(m.k.phone)] = m; });
     var out = Object.keys(map).map(function (id) {
       var t = map[id]; t.msgs.sort(function (a, b) { return a.ts < b.ts ? -1 : 1; });
       t.client = byPhone[d10(t.wa)] || null;
       t.team = t.client ? null : (teamBy[d10(t.wa)] || null);
       var named = t.msgs.filter(function (m) { return m.profile_name; }).pop();
       t.name = t.client ? t.client.name : t.team ? t.team.n : (named ? named.profile_name : '+' + t.wa);
-      t.who = t.client ? (t.client.founder || '') : t.team ? 'GoXL team' : (named ? '+' + t.wa : '');
+      t.who = t.client ? (t.client.founder || '') : t.team ? (t.team.role ? 'GoXL team' : 'Contact') : (named ? '+' + t.wa : '');
       t.unread = t.msgs.filter(function (m) { return m.direction === 'in' && !m.read_at; }).length;
       t.last = t.msgs[t.msgs.length - 1];
       return t;
@@ -81,9 +88,9 @@
       var k = DB.contacts && DB.contacts.c && DB.contacts.c[c.id], p = k ? dig(k.phone) : '';
       if (p.length >= 7 && !out.some(function (t) { return d10(t.wa) === d10(p); })) out.push({ wa: p, msgs: [], client: c, name: c.name, who: c.founder || '', unread: 0, last: null });
     });
-    teamPeople().forEach(function (m) {
-      var k = DB.contacts && DB.contacts.t && DB.contacts.t[m.n], p = k ? dig(k.phone) : '';
-      if (p.length >= 7 && !out.some(function (t) { return d10(t.wa) === d10(p); })) out.push({ wa: p, msgs: [], client: null, team: m, name: m.n, who: 'GoXL team', unread: 0, last: null });
+    people().forEach(function (m) {
+      var p = dig(m.k.phone);
+      if (p.length >= 7 && !out.some(function (t) { return d10(t.wa) === d10(p); })) out.push({ wa: p, msgs: [], client: null, team: m, name: m.n, who: m.role ? 'GoXL team' : 'Contact', unread: 0, last: null });
     });
     out.sort(function (a, b) { if (!!a.last !== !!b.last) return a.last ? -1 : 1; if (a.last) return a.last.ts < b.last.ts ? 1 : -1; return a.name < b.name ? -1 : 1; });
     return out;
@@ -109,8 +116,8 @@
       '<label class="f">Language code<input id="wa-tl" value="en" autocomplete="off"></label>' +
       '<label class="f">Variables, separated by commas<input id="wa-tp" value="' + esc(WA.tp || '') + '" placeholder="Fenil, Balance sheet" autocomplete="off"></label></div>' +
       '<div class="row"><button class="btn pri" data-a="waSendTpl"' + (WA.busy ? ' disabled' : '') + '>Send template</button><span class="faint sm">Only templates approved by Meta can start or restart a conversation.</span></div>';
-    var remind = t.team ? '<div class="row" style="margin:8px 0"><button class="btn sm" data-a="waRemind">Insert task reminder</button><span class="faint sm">Fills in ' + esc(t.team.n.split(' ')[0]) + '\'s open tasks. Edit before sending.</span></div>' : '';
-    if (t.team && !(DB.contacts.t[t.team.n] || {}).wa) warn += '<p class="faint sm">Not marked as agreed to WhatsApp in Contacts. Tick it once ' + esc(t.team.n.split(' ')[0]) + ' is fine with reminders here.</p>';
+    var remind = t.team && t.team.role ? '<div class="row" style="margin:8px 0"><button class="btn sm" data-a="waRemind">Insert task reminder</button><span class="faint sm">Fills in ' + esc(t.team.n.split(' ')[0]) + '\'s open tasks. Edit before sending.</span></div>' : '';
+    if (t.team && !t.team.k.wa) warn += '<p class="faint sm">Not marked as agreed to WhatsApp in Contacts. Tick it once ' + esc(t.team.n.split(' ')[0]) + ' is fine with reminders here.</p>';
     if (!open || WA.tplMode) {
       return warn + remind + (open ? '' : '<p class="sm" style="margin:8px 0">' + (lastIn(t) ? 'It has been more than 24 hours since ' + esc(t.name) + ' last wrote, so WhatsApp only allows an approved template.' : 'Nothing has been received from this number yet, so WhatsApp only allows an approved template to start the conversation.') + '</p>') + tplForm +
         (open ? '<p class="sm"><a href="#" data-a="waTplMode" data-v="0">Write a normal message instead</a></p>' : '');

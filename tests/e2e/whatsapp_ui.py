@@ -127,6 +127,19 @@ with sync_playwright() as p:
     pg.evaluate("DB.team=[]; DB.users=[{id:'u1',name:'Sumit Suman',role:'Project Manager',status:'Active'},{id:'u2',name:'Old Hand',role:'Team Member',status:'Disabled'}]; S.ct='contacts'; render()")
     check('team list also comes from sign-in users (live data), skipping disabled ones', 'Sumit Suman' in pg.inner_text('#main') and 'Old Hand' not in pg.inner_text('#main'))
 
+    # ---- Other people: a number with no sign-in
+    pg.evaluate("S.ct='contacts'; render()")
+    pg.click('[data-a=otAdd]'); time.sleep(0.2)
+    pg.fill('#main input[placeholder=Name]', 'Ravi Driver'); pg.fill('#main input[placeholder="+91…"] >> nth=-1', '+91 91111 22222'); pg.keyboard.press('Tab'); time.sleep(0.2)
+    o = pg.evaluate("DB.contacts.o")
+    check('adding a person saves name and number without any sign-in', len(o) == 1 and o[0]['name'] == 'Ravi Driver' and o[0]['phone'] == '+91 91111 22222', o)
+    pg.evaluate("S.ct='wa'; render()")
+    check('that person shows up as a WhatsApp conversation', 'Ravi Driver' in pg.evaluate("[...document.querySelectorAll('.wa-li b')].map(x=>x.textContent)"))
+    pg.click('.wa-li:has-text("Ravi Driver")'); wait(pg, "document.querySelector('#wa-tn')")
+    check('no task-reminder button for people without tasks', pg.query_selector('[data-a=waRemind]') is None)
+    pg.evaluate("S.ct='contacts'; render()"); pg.click('[data-a=otDel]'); time.sleep(0.2)
+    check('person can be removed', pg.evaluate("DB.contacts.o.length") == 0)
+
     # ---- Integrations card
     pg.evaluate("go('integrations')"); wait(pg, "document.querySelector('.wa-info')", 8)
     card = pg.evaluate("[...document.querySelectorAll('#main .card h3')].find(h=>/^WhatsApp/.test(h.textContent.trim())).textContent")

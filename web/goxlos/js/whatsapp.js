@@ -124,6 +124,7 @@
     }
     return warn + remind + '<textarea id="wa-t" class="inp" rows="3" style="width:100%" placeholder="Write a reply" oninput="GXWA.draft(this.value)">' + esc(WA.draft[t.wa] || '') + '</textarea>' +
       '<div class="row" style="margin-top:8px"><button class="btn pri" data-a="waSend"' + (WA.busy ? ' disabled' : '') + '>' + (WA.busy ? 'Sending…' : 'Send on WhatsApp') + '</button>' +
+      '<button class="btn" data-a="waSuggest"' + (WA.busy || WA.sug ? ' disabled' : '') + ' title="GoXL Intelligence reads the conversation and writes a draft. You read it and send it.">' + (WA.sug ? 'Drafting…' : 'Suggest reply') + '</button>' +
       '<span class="faint sm">You can reply freely until ' + fmt(Date.parse(lastIn(t).ts) + DAY) + '. <a href="#" data-a="waTplMode" data-v="1">Use a template</a></span></div>';
   }
 
@@ -195,6 +196,29 @@
     if (WA.tplMode || !windowOpen(t)) WA.tp = [first, mine.map(function (x) { return line(x).replace(/,/g, ' -'); }).join('; ')].join(', ');
     else WA.draft[t.wa] = 'Hi ' + first + ', a quick reminder from GoXL OS about your open tasks:\n' + mine.map(function (x) { return '• ' + line(x); }).join('\n') + '\nPlease update the status in GoXL OS when done.';
     render();
+  };
+  // GoXL Intelligence drafts a reply from the conversation. It only fills the box; a person reads it and presses Send.
+  ACT.waSuggest = async function () {
+    var t = current(); if (!t || WA.sug || WA.busy) return;
+    var talk = t.msgs.slice(-12).map(function (m) { return (m.direction === 'in' ? (t.name || 'Client') : 'GoXL') + ': ' + String(m.body || '').slice(0, 600); }).join('\n');
+    if (!talk) { toast('There is no conversation to reply to yet'); return; }
+    var c = t.client, ctx = '';
+    if (c) {
+      var open = (c.tasks || []).filter(function (x) { return x.status !== 'done' && x.owner === 'Client'; }).slice(0, 5).map(function (x) { return x.title; });
+      ctx = 'About this client: ' + c.name + (c.founder ? ', founder ' + c.founder : '') + '.' + (open.length ? ' Open tasks waiting on them: ' + open.join('; ') + '.' : '') + '\n';
+    }
+    WA.sug = true; render();
+    try {
+      var out = await aiText('You write WhatsApp replies for GoXL Consulting Solutions, an entrepreneurial support firm in Vadodara. Reply to the last message from the person below.\n' +
+        'Rules: warm, plain and professional; under 70 words; no markdown, no emojis; use only facts that appear in the conversation or the context; never promise a price, date or outcome that is not in them, ask a short question or say you will check instead. Return only the message text, nothing else.\n\n' +
+        ctx + 'Conversation (oldest first):\n' + talk, null, 'assistant');
+      var text = String(out || '').replace(/^["'\s]+|["'\s]+$/g, '').slice(0, 1500);
+      if (!text) throw new Error('empty');
+      WA.draft[t.wa] = text; WA.sug = false; render();
+      toast('Draft ready. Read it, edit if needed, then send.');
+    } catch (e) {
+      WA.sug = false; render(); toast(e && e.message === 'empty' ? 'No draft came back. Try again.' : aiErr(e));
+    }
   };
   ACT.waSend = function () { var el = $('#wa-t'); var text = el ? el.value.trim() : ''; if (!text) { toast('Write a message first'); return; } send({ text: text }); };
   ACT.waSendTpl = function () {

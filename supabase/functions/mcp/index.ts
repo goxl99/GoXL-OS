@@ -1,7 +1,8 @@
 // GoXL OS connector for Claude (Model Context Protocol, Streamable HTTP, stateless).
 // Every call runs as the signed-in person (their Supabase OAuth token), so row-level security applies
 // exactly as in the app. Client-portal logins are refused. No delete tools, no user or role changes,
-// and no invoice or payment writes are offered.
+// and no invoice or payment writes are offered. WhatsApp messages are sent through the same `whatsapp/send` function the
+// app uses, with the person's own token, so the role check (Communication, edit) and the 24-hour rule apply unchanged.
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
@@ -19,13 +20,14 @@ const send = (body: unknown, status = 200, extra: Record<string, string> = {}) =
   new Response(body === null ? null : JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json", ...extra } });
 
 const READ_CLIENT_KINDS = ["task", "meeting", "invoice", "doc", "activity", "support", "session"];
-const READ_ORG_KINDS = ["lead", "proposal", "contract", "expense", "bill"];
+const READ_ORG_KINDS = ["lead", "proposal", "contract", "expense", "bill", "comm"];
 const MEETING_TYPES = ["Discovery meeting", "Founder session", "Weekly review", "Strategy meeting", "Operations meeting", "Team meeting", "Site visit", "Internal meeting"];
 const TASK_STATUS = ["week", "backlog", "all", "done"];
 const today = () => new Date().toISOString().slice(0, 10);
 const cap = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n);
 
-type Tool = { name: string; description: string; inputSchema: Record<string, unknown>; run: (sb: SupabaseClient, a: any) => Promise<unknown> };
+type Ctx = { auth: string };
+type Tool = { name: string; description: string; inputSchema: Record<string, unknown>; run: (sb: SupabaseClient, a: any, ctx: Ctx) => Promise<unknown> };
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required, additionalProperties: false });
 const str = (description: string) => ({ type: "string", description });
 
@@ -71,6 +73,70 @@ const tools: Tool[] = [
       const { data, error } = await sb.from("org_items").select("key,data,updated_at").eq("kind", a.kind)
         .order("seq", { ascending: false }).limit(Math.min(Math.max(+a.limit || 50, 1), 200));
       if (error) throw error; return data;
+    },
+  },
+  {
+    name: "list_whatsapp_chats",
+    description: "WhatsApp conversations with clients and contacts, newest first: who wrote, the last message, how many are unread, whether the person is waiting for a reply, and whether the 24-hour reply window is still open (free-text replies only work while it is open). Use awaiting_reply_only to see just the chats that need an answer.",
+    inputSchema: obj({ awaiting_reply_only: { type: "boolean", description: "Only chats whose last message is from them" }, limit: { type: "integer", description: "Max chats, default 20, up to 50" } }),
+    run: async (sb, a) => {
+      const { data: rows, error } = await sb.from("whatsapp_messages").select("wa_id,direction,body,kind,profile_name,status,read_at,ts").order("ts", { ascending: false }).limit(800);
+      if (error) throw error;
+      const { data: ct } = await sb.from("settings").select("data").eq("key", "db.contacts").maybeSingle();
+      const { data: clients } = await sb.from("clients").select("id,name");
+      const last10 = (x: unknown) => String(x ?? "").replace(/\D/g, "").slice(-10);
+      const byPhone = new Map<string, string>();
+      for (const [id, k] of Object.entries<any>((ct?.data as any)?.v?.c ?? {})) if (last10(k?.phone).length >= 7) byPhone.set(last10(k.phone), id);
+      const chats = new Map<string, any>();
+      for (const m of rows ?? []) {     // newest first, so the first row seen for a number is its last message
+        let c = chats.get(m.wa_id);
+        if (!c) {
+          const cid = byPhone.get(last10(m.wa_id)) ?? null;
+          c = { wa_id: m.wa_id, client_id: cid, client: (clients ?? []).find((x) => x.id === cid)?.name ?? null, name: m.profile_name ?? null,
+            last_at: m.ts, last_from: m.direction === "in" ? "them" : "us", last_text: String(m.body ?? "").slice(0, 300), unread: 0, awaiting_reply: m.direction === "in", window_open: false, _lastIn: null };
+          chats.set(m.wa_id, c);
+        }
+        if (!c.name && m.profile_name) c.name = m.profile_name;
+        if (m.direction === "in") { if (!c._lastIn) c._lastIn = m.ts; if (!m.read_at) c.unread++; }
+      }
+      let out = [...chats.values()].map((c) => {
+        const w = c._lastIn ? Date.now() - Date.parse(c._lastIn) < 24 * 3600 * 1000 : false;
+        const { _lastIn, ...rest } = c; return { ...rest, window_open: w, last_inbound_at: _lastIn };
+      });
+      if (a.awaiting_reply_only) out = out.filter((c) => c.awaiting_reply);
+      return out.slice(0, Math.min(Math.max(+a.limit || 20, 1), 50));
+    },
+  },
+  {
+    name: "get_whatsapp_thread",
+    description: "The messages of one WhatsApp conversation, oldest first. Read this before drafting a reply. Does not mark anything as read.",
+    inputSchema: obj({ wa_id: str("The number from list_whatsapp_chats, digits only with country code"), limit: { type: "integer", description: "Last N messages, default 30, up to 100" } }, ["wa_id"]),
+    run: async (sb, a) => {
+      const wa = String(a.wa_id ?? "").replace(/\D/g, "");
+      if (wa.length < 7 || wa.length > 15) throw new Error("wa_id must be a phone number with country code");
+      const { data, error } = await sb.from("whatsapp_messages").select("direction,body,kind,status,error,ts").eq("wa_id", wa)
+        .order("ts", { ascending: false }).limit(Math.min(Math.max(+a.limit || 30, 1), 100));
+      if (error) throw error;
+      return (data ?? []).reverse();
+    },
+  },
+  {
+    name: "send_whatsapp",
+    description: "SENDS a real WhatsApp message from GoXL's number right now; it cannot be unsent. Only call this after the person has seen the exact text in this conversation and said to send it, and send nothing they did not approve. Use it for a reply or a new message. Free text works only within 24 hours of the other person's last message; otherwise give an approved template name (with variables) instead of text. The send is made as the signed-in person and needs Communication edit access.",
+    inputSchema: obj({
+      to: str("WhatsApp number with country code, e.g. 919876543210"), text: str("The message text (up to 4096 characters). Omit when using a template."),
+      template: str("Approved template name (lowercase letters, numbers, underscores)"), lang: str("Template language code, default en"),
+      params: { type: "array", items: { type: "string" }, description: "Template variable values, in order" },
+    }, ["to"]),
+    run: async (_sb, a, ctx) => {
+      const body: Record<string, unknown> = { to: String(a.to ?? "") };
+      if (a.template) { body.template = cap(a.template, 200); body.lang = cap(a.lang, 10) || "en"; body.params = Array.isArray(a.params) ? a.params.map((p: unknown) => cap(p, 1024)) : []; }
+      else body.text = cap(a.text, 4096);
+      const r = await fetch(`${URL_}/functions/v1/whatsapp/send`, { method: "POST", headers: { authorization: ctx.auth, apikey: ANON, "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+      const d = r ? await r.json().catch(() => ({})) : {};
+      if (!r) throw new Error("Could not reach the WhatsApp function. Nothing was sent.");
+      if (!r.ok) throw new Error(d?.message ?? `WhatsApp refused the message (${r.status}). Nothing was sent.`);
+      return { sent: true, to: String(a.to ?? "").replace(/\D/g, ""), message_id: d?.id ?? null };
     },
   },
   {
@@ -170,7 +236,7 @@ const tools: Tool[] = [
   },
 ];
 
-async function authed(req: Request): Promise<{ sb: SupabaseClient } | Response> {
+async function authed(req: Request): Promise<{ sb: SupabaseClient; auth: string } | Response> {
   const challenge = { "WWW-Authenticate": `Bearer resource_metadata="${SELF}/.well-known/oauth-protected-resource"` };
   const auth = req.headers.get("authorization") ?? "";
   if (!/^Bearer\s+\S+/i.test(auth)) return send({ error: "unauthorized" }, 401, challenge);
@@ -179,7 +245,7 @@ async function authed(req: Request): Promise<{ sb: SupabaseClient } | Response> 
   if (!u?.user) return send({ error: "invalid_token" }, 401, challenge);
   const { data: me } = await sb.from("profiles").select("role,status").eq("id", u.user.id).maybeSingle();
   if (!me || me.status !== "Active" || me.role === "Client") return send({ error: "forbidden", message: "Team logins only" }, 403);
-  return { sb };
+  return { sb, auth };
 }
 
 Deno.serve(async (req) => {
@@ -203,8 +269,8 @@ Deno.serve(async (req) => {
   if (msg.id === undefined) return new Response(null, { status: 202, headers: CORS }); // notifications
   switch (msg.method) {
     case "initialize":
-      return ok({ protocolVersion: PROTO, capabilities: { tools: {} }, serverInfo: { name: "goxl-os", version: "1.0.0" },
-        instructions: "GoXL OS: clients, tasks and company records. You act as the signed-in person; what you can see or change follows their role." });
+      return ok({ protocolVersion: PROTO, capabilities: { tools: {} }, serverInfo: { name: "goxl-os", version: "1.1.0" },
+        instructions: "GoXL OS: clients, tasks and company records. You act as the signed-in person; what you can see or change follows their role. WhatsApp: list_whatsapp_chats shows who is waiting, get_whatsapp_thread reads a conversation, send_whatsapp sends. Draft the reply for the person first and send only what they have approved." });
     case "ping": return ok({});
     case "tools/list":
       return ok({ tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
@@ -212,7 +278,7 @@ Deno.serve(async (req) => {
       const t = tools.find((x) => x.name === msg.params?.name);
       if (!t) return fail(-32602, "Unknown tool");
       try {
-        const out = await t.run(a.sb, msg.params?.arguments ?? {});
+        const out = await t.run(a.sb, msg.params?.arguments ?? {}, { auth: a.auth });
         return ok({ content: [{ type: "text", text: JSON.stringify(out) }] });
       } catch (e) {
         const m = (e as any)?.message ?? String(e);

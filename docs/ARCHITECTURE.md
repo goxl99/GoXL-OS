@@ -73,3 +73,11 @@ the assistant sends workspace JSON to Anthropic when used. Edge functions are no
 
 ## Journey so far
 `web/goxlos/js/journey.js` adds a "Journey so far" card to the top of every client's Overview. The list is `c.journey = [{id, d, t, st}]` inside `clients.data` (no migration): `d` is `YYYY-MM-DD`, `YYYY-MM` or empty, `st` is `done | next | stuck`. It is sorted by date with undated items last. Staff with edit access to Clients can add and remove milestones. Used to record the history of clients who started before GoXL OS.
+
+## Client board refinements
+`web/goxlos/js/refine.js` (loaded before `journey.js`):
+- **Financial goal** card on every client's Overview (also for a client with no plan yet, and on the Launch dashboard): `c.fin = {goal, label, by, achieved, note, asOf, hist:[{d,a,n}]}` inside `clients.data` (no migration). "Achieved till date" updates are kept in `hist` (last 24). The Clients list has a "Goal · achieved" column.
+- **Launch to Growth**: switching a client to the Growth Command Center moves every unfinished launch task into `c.tasks` (owner, due day, priority, deliverable and dependency kept in the description; `carry: "<board>|<launch id>"`), and marks the launch copy `mv: <growth id>`, `hold: 'stopped'`, so it drops out of the launch figures. Switching back returns them (a task finished in Growth comes back as Done). `ACT.intGo` keeps `carry` tasks when the Growth plan is built or replaced.
+- **Build new project**: a button in the Clients list header and on each client that has no plan; the client workspace header says the same.
+
+Document intake (`sales.js`, `GXDocRead`): PDF and photos go to GoXL Intelligence as they are; Word, Excel, PowerPoint (slides and speaker notes), OpenDocument, RTF, HTML and text are unzipped or stripped in the browser and sent as text. Old `.doc`, `.xls` and `.ppt` ask for a re-save.

@@ -189,13 +189,41 @@
     });
     return out.join('\n\n').trim();
   }
+  // PowerPoint (.pptx): the text of every slide in order, with the speaker notes under each slide
+  async function pptxText(f) {
+    var z = await zipTexts(f, function (nm) { return /^ppt\/(slides\/slide|notesSlides\/notesSlide)\d+\.xml$/.test(nm); }, 'PowerPoint');
+    var num = function (nm) { return parseInt(nm.replace(/^.*?(\d+)\.xml$/, '$1'), 10); };
+    var para = function (xml) {
+      return xml.replace(/<\/a:p>/g, '\n').replace(/<a:br\/>/g, '\n').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim();
+    };
+    var slides = Object.keys(z).filter(function (k) { return /\/slides\//.test(k); }).sort(function (a, b) { return num(a) - num(b); }), out = [];
+    slides.forEach(function (nm) {
+      var n = num(nm), t = para(z[nm]), note = z['ppt/notesSlides/notesSlide' + n + '.xml'], nt = note ? para(note).replace(/^\d+$/gm, '').trim() : '';
+      if (t || nt) out.push('Slide ' + n + ':\n' + t + (nt ? '\nSpeaker notes: ' + nt : ''));
+    });
+    return out.join('\n\n').trim();
+  }
+  // OpenDocument files (.odt, .odp, .ods): paragraphs, slides and table rows from content.xml
+  async function odfText(f) {
+    var z = await zipTexts(f, function (nm) { return nm === 'content.xml'; }, 'OpenDocument'), xml = z['content.xml'];
+    if (!xml) throw userErr('Could not find any text in that file.');
+    return unxml(xml.replace(/<\/text:(p|h)>/g, '\n').replace(/<text:tab\/>/g, ' ').replace(/<text:line-break\/>/g, '\n').replace(/<\/table:table-cell>/g, '\t').replace(/<\/table:table-row>/g, '\n'))
+      .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  var rtfText = function (s) {
+    return String(s).replace(/\\par[d]?\b/g, '\n').replace(/\\tab\b/g, ' ').replace(/\\'([0-9a-f]{2})/gi, function (m, h) { return String.fromCharCode(parseInt(h, 16)); })
+      .replace(/\{\\\*[^{}]*\}/g, '').replace(/\\[a-z]+-?\d* ?/gi, '').replace(/[{}]/g, '').replace(/\n{3,}/g, '\n\n').trim();
+  };
+  var htmlText = function (s) {
+    return unxml(String(s).replace(/<(script|style)[\s\S]*?<\/\1>/gi, '').replace(/<\/(p|div|h\d|li|tr|br)>|<br\s*\/?>/gi, '\n').replace(/<\/t[dh]>/gi, '\t')).replace(/\n{3,}/g, '\n\n').trim();
+  };
   async function docParts(f) {
     var n = (f.name || '').toLowerCase();
     if (/\.pdf$/.test(n)) {
       if (f.size > MAX_READ) throw userErr('That PDF is over 6 MB, so it cannot be read automatically. Export a smaller copy, or enter the details by hand.');
       return { pdfs: [f], images: [], text: '' };
     }
-    if (/\.(png|jpe?g)$/.test(n)) return { pdfs: [], images: [f], text: '' };
+    if (/\.(png|jpe?g|webp|gif)$/.test(n)) return { pdfs: [], images: [f], text: '' };
     if (/\.docx$/.test(n)) {
       var t = await docxText(f);
       if (t.length < 40) throw userErr('That Word file has almost no text in it.');
@@ -206,9 +234,21 @@
       if (xt.length < 20) throw userErr('That Excel file has almost no text or numbers in it.');
       return { pdfs: [], images: [], text: xt.slice(0, 30000) };
     }
-    if (/\.(txt|md|csv|tsv)$/.test(n)) return { pdfs: [], images: [], text: (await f.text()).slice(0, 30000) };
-    if (/\.(doc|xls)$/.test(n)) throw userErr('Old .doc and .xls files cannot be read automatically. Save it as .docx, .xlsx or PDF and upload that (it is still attached).');
-    throw userErr('This file type cannot be read automatically (it is still attached). Enter the details by hand, or upload a PDF, Word (.docx), Excel (.xlsx), photo or text file.');
+    if (/\.pptx$/.test(n)) {
+      var pt = await pptxText(f);
+      if (pt.length < 20) throw userErr('That PowerPoint has almost no text in it (slides that are only pictures cannot be read). Export it as a PDF and upload that.');
+      return { pdfs: [], images: [], text: pt.slice(0, 30000) };
+    }
+    if (/\.(odt|odp|ods)$/.test(n)) {
+      var ot = await odfText(f);
+      if (ot.length < 20) throw userErr('That file has almost no text in it.');
+      return { pdfs: [], images: [], text: ot.slice(0, 30000) };
+    }
+    if (/\.rtf$/.test(n)) return { pdfs: [], images: [], text: rtfText(await f.text()).slice(0, 30000) };
+    if (/\.html?$/.test(n)) return { pdfs: [], images: [], text: htmlText(await f.text()).slice(0, 30000) };
+    if (/\.(txt|md|csv|tsv|json|xml)$/.test(n)) return { pdfs: [], images: [], text: (await f.text()).slice(0, 30000) };
+    if (/\.(doc|xls|ppt)$/.test(n)) throw userErr('Old .doc, .xls and .ppt files cannot be read automatically. Save it as .docx, .xlsx, .pptx or PDF and upload that (it is still attached).');
+    throw userErr('This file type cannot be read automatically (it is still attached). Upload a PDF, Word, Excel, PowerPoint, photo or text file, or enter the details by hand.');
   }
   var PROMPTS = {
     proposal: 'You read a consulting proposal that GoXL Consulting Solutions (Vadodara) prepared for a prospective client. Return ONLY valid JSON, no commentary:\n' +
@@ -294,8 +334,8 @@
   }
   function uploadBlock(id, what) {
     return '<div class="card" style="background:#F4FBF7;margin-bottom:10px"><b class="sm">Upload the ' + what + '</b>' +
-      '<p class="muted sm" style="margin:4px 0 8px">Choose the file and GoXL Intelligence reads it and fills in the details below. It is also attached to this record. PDF, Word, Excel, photo or text file.</p>' +
-      '<input id="' + id + '" type="file" accept=".pdf,.docx,.doc,.xls,.xlsx,.csv,.tsv,.png,.jpg,.jpeg,.txt"><div id="xs" class="sm faint" style="margin-top:6px"></div><div id="xsum" style="display:none;margin-top:8px;background:#fff;border:1px solid #CFE8D9;border-radius:8px;padding:8px 10px"></div></div>';
+      '<p class="muted sm" style="margin:4px 0 8px">Choose the file and GoXL Intelligence reads it and fills in the details below. It is also attached to this record. PDF, Word, Excel, PowerPoint, photo or text file.</p>' +
+      '<input id="' + id + '" type="file" accept=".pdf,.docx,.pptx,.xlsx,.odt,.odp,.ods,.rtf,.html,.htm,.csv,.tsv,.txt,.md,.json,.png,.jpg,.jpeg,.webp,.gif,.doc,.xls,.ppt"><div id="xs" class="sm faint" style="margin-top:6px"></div><div id="xsum" style="display:none;margin-top:8px;background:#fff;border:1px solid #CFE8D9;border-radius:8px;padding:8px 10px"></div></div>';
   }
   function wireUpload(id, kind) {
     var inp = el(id); if (!inp) return;

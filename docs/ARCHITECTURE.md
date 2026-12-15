@@ -81,3 +81,16 @@ the assistant sends workspace JSON to Anthropic when used. Edge functions are no
 - **Build new project**: a button in the Clients list header and on each client that has no plan; the client workspace header says the same.
 
 Document intake (`sales.js`, `GXDocRead`): PDF and photos go to GoXL Intelligence as they are; Word, Excel, PowerPoint (slides and speaker notes), OpenDocument, RTF, HTML and text are unzipped or stripped in the browser and sent as text. Old `.doc`, `.xls` and `.ppt` ask for a re-save.
+
+## WhatsApp meeting-reschedule agent
+
+`supabase/functions/whatsapp/agent.ts` (pure decisions) + `runAgent` in `index.ts`. When a saved client number writes
+and the settings row `agent` is `{ "enabled": true }`, Claude (Haiku, `ANTHROPIC_API_KEY` secret) reads the message into
+`{intent, date, time, confidence}`. The agent replies by itself only if it is a confident reschedule, on a future
+working day (Mon-Sat, 09:00-19:00 IST, within 21 days) and the exact slot is free in every GoXL OS meeting and, when a
+Google connection exists, in Google Calendar (`freeBusy`). It then replies to the client, moves the meeting (the existing
+trigger syncs Google), and WhatsApps the owner (`WHATSAPP_ALERT_NUMBERS`). Everything else is not answered: the owner
+gets "needs you" with free alternatives. `agent_log` (unique `wa_message_id`) makes it idempotent and is the audit trail.
+Off switch: set `agent.enabled` to false, or the secret `AGENT_ENABLED=false`. Owner notes outside the 24h window use the
+templates `goxl_agent_replied` and `goxl_agent_needs_you` (two variables: client, detail).
+Google busy times need the `calendar.freebusy` scope: the owner reconnects Google Calendar once.

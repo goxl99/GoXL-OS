@@ -11,6 +11,7 @@
 // alerts after 24h, one variable = the sender's name; optional language in WHATSAPP_ALERT_TEMPLATE_LANG, default en).
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/cors.ts";
+import { cleanIntent, clientReply, decide, dayNumber, intentPrompt, istParts, istToMs, meetingDate, niceWhen, ownerNote, OWNER_TEMPLATES, parseModelJson, type Busy } from "./agent.ts";
 import { alertNumbers, clientFor, digits, last10, lowerThan, metaError, parseWebhook, planAlert, planSend, same, signatureOk } from "./lib.ts";
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
@@ -26,6 +27,8 @@ const FROM = Deno.env.get("NOTIFY_FROM") ?? "GoXL OS <notifications@send.goxl.in
 const ALERT_TO = alertNumbers(Deno.env.get("WHATSAPP_ALERT_NUMBERS"));
 const ALERT_TPL = Deno.env.get("WHATSAPP_ALERT_TEMPLATE") ? { name: Deno.env.get("WHATSAPP_ALERT_TEMPLATE")!, lang: Deno.env.get("WHATSAPP_ALERT_TEMPLATE_LANG") ?? "en" } : null;
 const SITE = Deno.env.get("SITE_URL") ?? "https://www.goxl.in/goxlos/";
+const ANTHROPIC = Deno.env.get("ANTHROPIC_API_KEY") ?? "";
+const AGENT_MODEL = Deno.env.get("AI_MODEL_QUICK") ?? "claude-haiku-5-5";
 const TEAM_ROLES = ["Super Admin", "Founder / Director", "Project Manager"];
 
 const db = createClient(URL_, SERVICE, { auth: { persistSession: false } });
@@ -69,7 +72,9 @@ async function handleWebhook(req: Request): Promise<Response> {
     await db.from("whatsapp_messages").update({ status: s.status, error: s.error }).eq("wa_message_id", s.wa_message_id).in("status", lowerThan(s.status));
   }
   if (fresh.length) await alertTeam(fresh).catch((e) => console.error("alert failed", String(e)));
-  if (fresh.length) await alertPhones(fresh).catch((e) => console.error("phone alert failed", String(e)));
+  // the agent's own note to you replaces the generic "new message" WhatsApp for the messages it handled
+  const handled = fresh.length ? await runAgent(messages.filter((m) => fresh.some((f) => f.wa_message_id === m.wa_message_id))).catch((e) => { console.error("agent failed", String(e)); return new Set<string>(); }) : new Set<string>();
+  if (fresh.length) await alertPhones(fresh.filter((f: any) => !handled.has(f.wa_message_id))).catch((e) => console.error("phone alert failed", String(e)));
   return new Response("ok");
 }
 
@@ -138,6 +143,125 @@ async function alertPhones(fresh: { wa_id: string; profile_name: string | null }
       await db.from("whatsapp_messages").insert({ wa_id: plan.to, direction: "out", body: plan.stored, kind: plan.kind, wa_message_id: wamid, status: "sent" });
     }
   }
+}
+
+
+// ---- meeting-reschedule agent ----
+// Off unless settings row `agent` has { enabled: true } (and AGENT_ENABLED is not "false"). It only ever touches a message
+// from a number saved on a client's contact card, about that client's next scheduled meeting. See agent.ts for the gate.
+async function sendWa(plan: ReturnType<typeof planSend>): Promise<string | null> {
+  if (!plan.ok || !TOKEN || !PHONE_ID) return null;
+  const r = await fetch(`${API}/${PHONE_ID}/messages`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" }, body: JSON.stringify(plan.payload) }).catch(() => null);
+  const d = r ? await r.json().catch(() => ({})) : {};
+  const wamid = d?.messages?.[0]?.id;
+  if (!r || !r.ok || !wamid) { console.error("agent send failed", r ? metaError(d) : "unreachable"); return null; }
+  await db.from("whatsapp_messages").insert({ wa_id: plan.to, direction: "out", body: plan.stored, kind: plan.kind, wa_message_id: wamid, status: "sent" });
+  return wamid;
+}
+
+async function tellOwner(kind: "done" | "needs_you", client: string, detail: string) {
+  const n = ownerNote(kind, client, detail);
+  for (const to of ALERT_TO) {
+    const { data: last } = await db.from("whatsapp_messages").select("ts").eq("wa_id", to).eq("direction", "in").order("ts", { ascending: false }).limit(1).maybeSingle();
+    let plan = planSend({ to, text: n.text }, last?.ts ?? null);
+    if (!plan.ok) plan = planSend({ to, template: OWNER_TEMPLATES[kind], lang: "en", params: n.params }, last?.ts ?? null);
+    if (!(await sendWa(plan))) console.error("owner note not sent", kind);
+  }
+}
+
+async function googleBusy(from: number, to: number): Promise<{ busy: Busy[]; checked: boolean; expected: boolean }> {
+  const { data: conns } = await db.from("calendar_connections").select("id,kind,refresh_token").in("kind", ["shared", "team"]);
+  if (!conns?.length) return { busy: [], checked: false, expected: false };
+  const gid = Deno.env.get("GOOGLE_CLIENT_ID") ?? "1013745005367-atc1et56o1o65fng2hhnpm94dadn358f.apps.googleusercontent.com";
+  const busy: Busy[] = []; let ok = 0;
+  for (const c of conns) {
+    const tr = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: gid, client_secret: Deno.env.get("GOOGLE_CLIENT_SECRET") ?? "", refresh_token: c.refresh_token, grant_type: "refresh_token" }) }).catch(() => null);
+    const t = tr ? await tr.json().catch(() => ({})) : {};
+    if (!t.access_token) continue;
+    const fr = await fetch("https://www.googleapis.com/calendar/v3/freeBusy", { method: "POST", headers: { authorization: `Bearer ${t.access_token}`, "content-type": "application/json" },
+      body: JSON.stringify({ timeMin: new Date(from).toISOString(), timeMax: new Date(to).toISOString(), items: [{ id: "primary" }] }) }).catch(() => null);
+    const f = fr && fr.ok ? await fr.json().catch(() => null) : null;
+    const list = f?.calendars?.primary;
+    if (!list || list.errors) continue;   // scope not granted yet, or Google refused: counts as "not checked"
+    ok++;
+    for (const b of list.busy ?? []) busy.push({ start: Date.parse(b.start), end: Date.parse(b.end), src: "your Google Calendar" });
+  }
+  return { busy, checked: ok === conns.length, expected: true };
+}
+
+async function readIntent(text: string, prompt: { system: string; user: string }) {
+  if (!ANTHROPIC) return null;
+  const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST",
+    headers: { "x-api-key": ANTHROPIC, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: AGENT_MODEL, max_tokens: 200, system: prompt.system, messages: [{ role: "user", content: prompt.user }] }) }).catch(() => null);
+  const d = r && r.ok ? await r.json().catch(() => null) : null;
+  return cleanIntent(parseModelJson(d?.content?.[0]?.text ?? ""));
+}
+
+async function runAgent(msgs: { wa_message_id: string; wa_id: string; body: string; kind: string; profile_name: string | null }[]): Promise<Set<string>> {
+  const handled = new Set<string>();
+  if (Deno.env.get("AGENT_ENABLED") === "false") return handled;
+  const { data: cfg } = await db.from("settings").select("data").eq("key", "agent").maybeSingle();
+  if (cfg?.data?.enabled !== true) return handled;
+  const { data: ct } = await db.from("settings").select("data").eq("key", "db.contacts").maybeSingle();
+  for (const m of msgs) {
+    if (m.kind !== "text" || !m.body.trim() || ALERT_TO.some((n) => last10(n) === last10(m.wa_id))) continue;
+    const cid = clientFor(m.wa_id, ct?.data?.v);
+    if (!cid) continue;                                            // unknown number: never auto-reply
+    const log = async (action: string, detail: Record<string, unknown>, key?: string) =>
+      db.from("agent_log").insert({ wa_message_id: m.wa_message_id, wa_id: m.wa_id, client_id: cid, meeting_key: key ?? null, action, detail });
+    try {
+      const { data: cl } = await db.from("clients").select("id,name,data").eq("id", cid).maybeSingle();
+      const start = String(cl?.data?.start ?? "");
+      const now = Date.now();
+      const { data: rows } = await db.from("client_items").select("client_id,key,data").eq("kind", "meeting");
+      const mine = (rows ?? []).filter((r) => r.client_id === cid && r.data?.status === "Scheduled")
+        .map((r) => ({ r, at: istToMs(meetingDate(start, r.data.day) ?? "1970-01-01", r.data.time ?? "10:00") }))
+        .filter((x) => x.at > now - 3600000).sort((a, b) => a.at - b.at);
+      if (!mine.length) { await log("skipped", { why: "no upcoming meeting" }); continue; }
+      const next = mine[0];
+      const meeting = { key: next.r.key, title: next.r.data.title ?? "Meeting", day: next.r.data.day, time: next.r.data.time ?? "10:00", dur: next.r.data.dur };
+      const today = istParts(now).date;
+      const intent = await readIntent(m.body, intentPrompt(m.body, meeting, istParts(next.at).date, today));
+      if (!intent) { await log("skipped", { why: "AI not configured" }, meeting.key); continue; }
+      const win = [istToMs(intent.date ?? today, "00:00"), istToMs(intent.date ?? today, "00:00") + 86400000];
+      const g = await googleBusy(win[0], win[1]);
+      const busy: Busy[] = [...g.busy];
+      const { data: cls } = await db.from("clients").select("id,name,data");
+      for (const r of rows ?? []) {
+        if (r.data?.status !== "Scheduled" || (r.client_id === cid && r.key === meeting.key)) continue;
+        const c = (cls ?? []).find((x) => x.id === r.client_id);
+        const d = meetingDate(String(c?.data?.start ?? ""), r.data.day);
+        if (!d) continue;
+        const s = istToMs(d, r.data.time ?? "10:00");
+        busy.push({ start: s, end: s + Math.min(Math.max(Number(r.data.dur) || 60, 15), 480) * 60000, src: `your meeting with ${c?.name ?? "a client"}` });
+      }
+      const dec = decide(intent, meeting, busy, { now, googleChecked: g.checked, googleExpected: g.expected });
+      const name = cl?.name ?? m.profile_name ?? m.wa_id;
+      if (dec.act === "ask_owner") {
+        await log("asked_owner", { why: dec.why, intent, alternatives: dec.alternatives }, meeting.key);
+        const alt = dec.alternatives.length ? ` Free: ${dec.alternatives.map((a) => niceWhen(a.date, a.time)).join(", ")}.` : "";
+        await tellOwner("needs_you", name, `${dec.why}.${alt}`);
+        handled.add(m.wa_message_id);
+        continue;
+      }
+      const dn = dayNumber(start, dec.date);
+      if (!dn) { await log("asked_owner", { why: "date before project start", intent }, meeting.key); await tellOwner("needs_you", name, "New date is before the project start."); handled.add(m.wa_message_id); continue; }
+      // claim the message first: if the insert fails (already handled) we do nothing more
+      const claim = await log("replied", { why: dec.why, intent, from: { day: meeting.day, time: meeting.time }, to: { day: dn, time: dec.time } }, meeting.key);
+      if (claim?.error) continue;
+      const sent = await sendWa(planSend({ to: m.wa_id, text: clientReply(String(name).split(" ")[0], meeting.title, dec.date, dec.time) }, new Date().toISOString()));
+      if (!sent) { await db.from("agent_log").update({ action: "error", detail: { why: "reply not delivered to Meta" } }).eq("wa_message_id", m.wa_message_id); await tellOwner("needs_you", name, "Reply could not be sent."); handled.add(m.wa_message_id); continue; }
+      await db.from("client_items").update({ data: { ...next.r.data, day: dn, time: dec.time } }).eq("client_id", cid).eq("kind", "meeting").eq("key", meeting.key);
+      await tellOwner("done", name, `moved "${meeting.title}" to ${niceWhen(dec.date, dec.time)} (${dec.why}).`);
+      handled.add(m.wa_message_id);
+    } catch (e) {
+      console.error("agent error", String(e));
+      await db.from("agent_log").insert({ wa_message_id: m.wa_message_id, wa_id: m.wa_id, client_id: cid, action: "error", detail: { why: String(e).slice(0, 200) } });
+    }
+  }
+  return handled;
 }
 
 // ---- outgoing ----

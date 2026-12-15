@@ -14,6 +14,7 @@ class Q {
   run() {
     const rows = (globalThis.__tables[this.t] ||= []);
     if (globalThis.__failInsert && this.op === 'upsert') return { data: null, error: { message: 'boom' } };
+    if (this.op === 'insert' && this.t === 'agent_log' && [].concat(this.p).some(r => rows.some(x => x.wa_message_id === r.wa_message_id))) return { data: null, error: { message: 'duplicate key' } };
     if (this.op === 'insert') { const a = [].concat(this.p).map(r => ({ id: rows.length + 1, ts: new Date().toISOString(), ...r })); rows.push(...a); return { data: a, error: null }; }
     if (this.op === 'upsert') {
       const out = [];

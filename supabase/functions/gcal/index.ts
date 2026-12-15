@@ -16,7 +16,7 @@ const GID = Deno.env.get("GOOGLE_CLIENT_ID") ?? "1013745005367-atc1et56o1o65fng2
 const GSECRET = Deno.env.get("GOOGLE_CLIENT_SECRET") ?? "";
 const SITE = (Deno.env.get("SITE_URL") ?? "https://www.goxl.in/goxlos/").replace(/\/?$/, "/");
 const REDIRECT = `${URL_}/functions/v1/gcal/callback`;
-const SCOPE = "https://www.googleapis.com/auth/calendar.events.owned openid email";
+const SCOPE = "https://www.googleapis.com/auth/calendar.events.owned https://www.googleapis.com/auth/calendar.freebusy openid email";
 const TEAM_ADMIN = ["Super Admin", "Founder / Director"];
 const TZ = "Asia/Kolkata";
 

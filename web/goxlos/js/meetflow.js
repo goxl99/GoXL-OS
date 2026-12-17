@@ -21,6 +21,24 @@
   };
   var gm = function (v) { var a = v.split('|'), c = C(a[0]); return [c, c && c.meetings.find(function (x) { return x.id === a[1]; })]; };
 
+
+  // ---- tell the client (email + WhatsApp, through the normal Communication rules) when GoXL sets, moves or cancels a meeting ----
+  RULES.push(['meeting_set', 'You schedule, move or cancel a meeting', 'client', 'auto', 'Tells the client the date, time, mode and owner of the meeting']);
+  function tell(c, m, what) {
+    try {
+      if (isClientLogin() || !c || !m) return;
+      if (!DB.auto.meeting_set) DB.auto.meeting_set = { on: true, mode: 'auto', wa: true };
+      var d = dateOf(c, m), when = new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + (m.time ? ' at ' + m.time : '');
+      var first = String(c.founder || c.name).replace(/^Mr\.\s*|^Ms\.\s*/, '').split(' ')[0];
+      var det = [m.mode ? 'Mode: ' + m.mode : '', m.by ? 'With: ' + m.by : '', m.agenda ? 'Agenda / link: ' + m.agenda : ''].filter(Boolean);
+      var subject = 'Meeting ' + what + ': ' + m.title + ', ' + when;
+      var body = 'Hello ' + first + ',\n\nYour meeting is ' + what + '.\n\n' + m.title + '\nWhen: ' + when + '\n' + det.join('\n') +
+        '\n\nYou can see it in your GoXL portal. If this time does not work, reply to this message and we will find another.\n\nWarm regards,\nViraj Desai\nGoXL Consulting Solutions, Clarity Before Action';
+      var wa = 'Hello ' + first + ', your meeting "' + m.title + '" with GoXL is ' + what + ': ' + when + (m.mode ? ' (' + m.mode + ')' : '') + (m.by ? ' with ' + m.by : '') + '. If this time does not work, just reply here. – GoXL';
+      fire('meeting_set', c, { subject: subject, body: body, wa: wa });
+    } catch (e) { }
+  }
+
   // ---- plan a meeting ----
   ACT.planMeet = function (v) {
     var a = String(v || '').split('|'), cid = a[0] || '', date = a[1] || TODAY_ISO, locked = !!cid && !!C(cid);
@@ -42,7 +60,7 @@
     if (!t) t = el('pm-k').value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { toast('Choose the date'); return; }
     var m = { id: mid(), title: t, type: el('pm-k').value, day: dayOf(c, d), date: d, time: el('pm-h').value || '11:00', mode: el('pm-m').value, agenda: el('pm-a').value.trim(), status: 'Scheduled', by: (el('pm-o') && el('pm-o').value) || c.pm || ME_NAME(), minutes: null, from: 'goxl' };
-    c.meetings.push(m); logA(c, 'Meeting planned: ' + t + ' on ' + d + '.'); save(); closeM(); render(); toast('Meeting planned for ' + c.name);
+    c.meetings.push(m); logA(c, 'Meeting planned: ' + t + ' on ' + d + '.'); save(); tell(c, m, 'scheduled'); closeM(); render(); toast('Meeting planned for ' + c.name);
   };
 
   // ---- requests from the client ----
@@ -67,7 +85,7 @@
   ACT.reqOk = function (v) {
     var g = gm(v), c = g[0], m = g[1], d = el('rc-d').value; if (!m) return; if (!d) { toast('Choose the date'); return; }
     Object.assign(m, { status: 'Scheduled', date: d, day: dayOf(c, d), time: el('rc-h').value || '11:00', mode: el('rc-m').value, note: el('rc-n').value.trim(), by: (el('rc-o') && el('rc-o').value) || c.pm || ME_NAME() });
-    logA(c, 'Meeting request confirmed for ' + d + ': ' + m.title); save(); closeM(); render(); toast('Confirmed. The client sees it in their portal.');
+    logA(c, 'Meeting request confirmed for ' + d + ': ' + m.title); save(); tell(c, m, 'confirmed'); closeM(); render(); toast('Confirmed. The client sees it in their portal.');
   };
   ACT.reqNo = function (v) {
     var g = gm(v), c = g[0], m = g[1]; if (!m) return; var n = el('rc-n') ? el('rc-n').value.trim() : '';
@@ -92,11 +110,11 @@
   };
   ACT.mMoveOk = function (v) {
     var g = gm(v), c = g[0], m = g[1], d = el('mv-d').value; if (!m || !d) { toast('Choose the date'); return; }
-    m.date = d; m.day = dayOf(c, d); m.time = el('mv-h').value || m.time; logA(c, 'Meeting moved to ' + d + ': ' + m.title); save(); closeM(); render(); toast('Meeting rescheduled');
+    m.date = d; m.day = dayOf(c, d); m.time = el('mv-h').value || m.time; logA(c, 'Meeting moved to ' + d + ': ' + m.title); save(); tell(c, m, 'rescheduled'); closeM(); render(); toast('Meeting rescheduled');
   };
   ACT.mCancel = function (v) {
     var g = gm(v), c = g[0], m = g[1]; if (!m) return;
-    m.status = 'Cancelled'; logA(c, 'Meeting cancelled: ' + m.title); save(); closeM(); render(); toast('Meeting cancelled');
+    m.status = 'Cancelled'; logA(c, 'Meeting cancelled: ' + m.title); save(); tell(c, m, 'cancelled'); closeM(); render(); toast('Meeting cancelled');
   };
 
   // ---- mark completed: creates the session ----

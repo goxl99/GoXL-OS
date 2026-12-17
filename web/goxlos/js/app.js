@@ -1327,7 +1327,7 @@ function fire(ev,c,o){const R=RULES.find(r=>r[0]===ev),cfg=rule(ev),toMe=R[2]===
  const body=o.body||(toMe?`${o.subject}\n\nClient: ${c.name}\nOpen GoXL OS to review.`:`Hello ${first},\n\n${o.subject}.\n\nPlease open your GoXL portal to see the details.\n\nWarm regards,\nViraj Desai\nGoXL Consulting Solutions, Clarity Before Action`);
  const m={id:'M-'+String(DB.outbox.length+1).padStart(3,'0'),ts:nowStamp(),ev,ch:'Email',cid:c.id,toName:toMe?ME_NAME():(c.founder||c.name),toAddr:addr||'',subject:o.subject,body,status:!okMail(addr)?'Needs email address':cfg.mode==='auto'?'Ready':'Waiting for approval',auto:cfg.mode==='auto'};
  DB.outbox.unshift(m);
- if(cfg.wa&&!toMe&&k.wa&&digits(k.phone).length>=10)DB.outbox.unshift({id:'M-'+String(DB.outbox.length+1).padStart(3,'0'),ts:m.ts,ev,ch:'WhatsApp',cid:c.id,toName:c.founder,toAddr:k.phone,subject:'',body:`Hello ${first}, ${o.subject}. Please check your GoXL portal. – GoXL`,status:'Ready in WhatsApp',auto:false});
+ if(cfg.wa&&!toMe&&k.wa&&digits(k.phone).length>=10)DB.outbox.unshift({id:'M-'+String(DB.outbox.length+1).padStart(3,'0'),ts:m.ts,ev,ch:'WhatsApp',cid:c.id,toName:c.founder,toAddr:k.phone,subject:'',body:o.wa||`Hello ${first}, ${o.subject}. Please check your GoXL portal. – GoXL`,status:'Ready in WhatsApp',auto:false});
  save();
  if(m.status==='Ready'&&DB.live)sendMail(m);
  else toast(m.status==='Needs email address'?'Email prepared, but no address is saved for '+(toMe?'you':c.name)+'. See Communication, Contacts.':(toMe?'Email to you':'Email to the client')+' is waiting in Communication, Outbox.')}

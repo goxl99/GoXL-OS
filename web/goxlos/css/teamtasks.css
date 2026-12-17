@@ -10,3 +10,5 @@
 .tt-card.tt-done .tt-t a{text-decoration:line-through;color:var(--ink2)}
 .tt-mode button{min-width:110px}
 @media (max-width:760px){.tt-kb{flex-direction:column}.tt-kb .col{min-width:0;width:100%}}
+.th-people .sc{margin:0 6px 6px 0}
+.tw h3{padding:12px 14px 0;margin:0}

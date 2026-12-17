@@ -13,6 +13,12 @@
   var mid = function () { return 'M-' + Date.now().toString(36).slice(-5).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase(); };
   var dateOf = function (c, m) { return m.date || (function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(dayDate(c, m.day)); };
   var inject = function (h, btn) { return h.replace('</div></div>', '</div>' + btn + '</div>'); };
+  // Owner = the GoXL person responsible for the meeting (stored as m.by, shown in the Meetings list).
+  var ownerSel = function (id, cur) {
+    var ps = (window.GXTeamTasks ? GXTeamTasks.people() : []).slice();
+    if (cur && ps.indexOf(cur) < 0) ps.unshift(cur);
+    return '<label class="f">Meeting owner<select id="' + id + '">' + ps.map(function (p) { return '<option ' + (p === cur ? 'selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select></label>';
+  };
   var gm = function (v) { var a = v.split('|'), c = C(a[0]); return [c, c && c.meetings.find(function (x) { return x.id === a[1]; })]; };
 
   // ---- plan a meeting ----
@@ -25,6 +31,7 @@
       '<label class="f">Title<input id="pm-t" placeholder="e.g. Weekly review"></label>' +
       '<div class="grid g3"><label class="f">Date<input id="pm-d" type="date" value="' + esc(date) + '"></label><label class="f">Time<input id="pm-h" type="time" value="11:00"></label>' +
       '<label class="f">Mode<select id="pm-m">' + SES_M.map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select></label></div>' +
+      ownerSel('pm-o', (locked && C(cid).pm) || ME_NAME()) +
       '<label class="f">Agenda or link (optional)<textarea id="pm-a" style="min-height:60px" placeholder="What we will cover, or the meeting link"></textarea></label>' +
       '<p class="muted sm">The client sees this meeting in their portal as soon as it is saved.</p>' +
       '<div class="row"><button class="btn pri" data-a="planSave">Save meeting</button><button class="btn" data-a="closeM">Cancel</button></div>');
@@ -34,7 +41,7 @@
     if (!c) { toast('Choose the client'); return; }
     if (!t) t = el('pm-k').value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { toast('Choose the date'); return; }
-    var m = { id: mid(), title: t, type: el('pm-k').value, day: dayOf(c, d), date: d, time: el('pm-h').value || '11:00', mode: el('pm-m').value, agenda: el('pm-a').value.trim(), status: 'Scheduled', by: c.pm || ME_NAME(), minutes: null, from: 'goxl' };
+    var m = { id: mid(), title: t, type: el('pm-k').value, day: dayOf(c, d), date: d, time: el('pm-h').value || '11:00', mode: el('pm-m').value, agenda: el('pm-a').value.trim(), status: 'Scheduled', by: (el('pm-o') && el('pm-o').value) || c.pm || ME_NAME(), minutes: null, from: 'goxl' };
     c.meetings.push(m); logA(c, 'Meeting planned: ' + t + ' on ' + d + '.'); save(); closeM(); render(); toast('Meeting planned for ' + c.name);
   };
 
@@ -55,11 +62,11 @@
     var g = gm(v), c = g[0], m = g[1]; if (!m) return;
     modal('<h2>Meeting request</h2><p class="muted sm">' + esc(c.name) + ' · asked ' + esc(m.asked || '') + '</p><p><b>' + esc(m.title) + '</b><br><span class="faint sm">Preferred: ' + esc(m.pref || 'any time') + '</span></p>' +
       '<div class="grid g3"><label class="f">Date<input id="rc-d" type="date" value="' + addISO(TODAY_ISO, 2) + '"></label><label class="f">Time<input id="rc-h" type="time" value="11:00"></label><label class="f">Mode<select id="rc-m">' + SES_M.map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select></label></div>' +
-      '<label class="f">Note to the client (optional)<input id="rc-n"></label><div class="row"><button class="btn pri" data-a="reqOk" data-v="' + v + '">Confirm meeting</button><button class="btn" style="color:var(--red)" data-a="reqNo" data-v="' + v + '">Decline</button><button class="btn" data-a="closeM">Close</button></div>');
+      ownerSel('rc-o', c.pm || ME_NAME()) + '<label class="f">Note to the client (optional)<input id="rc-n"></label><div class="row"><button class="btn pri" data-a="reqOk" data-v="' + v + '">Confirm meeting</button><button class="btn" style="color:var(--red)" data-a="reqNo" data-v="' + v + '">Decline</button><button class="btn" data-a="closeM">Close</button></div>');
   };
   ACT.reqOk = function (v) {
     var g = gm(v), c = g[0], m = g[1], d = el('rc-d').value; if (!m) return; if (!d) { toast('Choose the date'); return; }
-    Object.assign(m, { status: 'Scheduled', date: d, day: dayOf(c, d), time: el('rc-h').value || '11:00', mode: el('rc-m').value, note: el('rc-n').value.trim(), by: c.pm || ME_NAME() });
+    Object.assign(m, { status: 'Scheduled', date: d, day: dayOf(c, d), time: el('rc-h').value || '11:00', mode: el('rc-m').value, note: el('rc-n').value.trim(), by: (el('rc-o') && el('rc-o').value) || c.pm || ME_NAME() });
     logA(c, 'Meeting request confirmed for ' + d + ': ' + m.title); save(); closeM(); render(); toast('Confirmed. The client sees it in their portal.');
   };
   ACT.reqNo = function (v) {

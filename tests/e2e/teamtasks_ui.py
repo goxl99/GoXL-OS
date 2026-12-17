@@ -44,7 +44,7 @@ def card(pg, title): return pg.locator('.tt-card', has_text=title)
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
     pg, errs = page(b, CFG, seed()); pg.goto(BASE); login(pg); go(pg, 'tasks')
-    check('Tasks page has the Client tasks / Team tasks switch', pg.locator('.tt-mode button').count() == 2)
+    check('Tasks page has the Client tasks / Team tasks / Team Hub switch', pg.locator('.tt-mode button').count() == 3)
     check('switch shows how many team tasks are open', '(1)' in pg.inner_text('.tt-mode'))
     pg.click('.tt-mode button:has-text("Team tasks")'); wait(pg, "document.querySelector('.ph h1').innerText==='Team tasks'")
     check('Team board shows three columns', pg.locator('.tt-kb .col').count() == 3)

@@ -81,6 +81,7 @@
     }
     return '<div class="tt-card' + (t.status === 'done' ? ' tt-done' : '') + '" data-tt="' + t.id + '">' +
       '<div class="tt-t"><a href="#" data-a="ttOpen" data-v="' + t.id + '">' + esc(t.title) + '</a>' + (REP[t.rep] ? ' <span class="faint sm" title="Repeats">↻ ' + REP[t.rep] + '</span>' : '') + '</div>' +
+      ((t.files && t.files.length) ? '<div class="faint sm" style="margin-top:4px">📎 ' + t.files.length + ' document' + (t.files.length > 1 ? 's' : '') + '</div>' : '') +
       (t.notes ? '<div class="tt-n">' + esc(t.notes.length > 110 ? t.notes.slice(0, 110) + '…' : t.notes) + '</div>' : '') +
       '<div class="tt-m"><span class="pd ' + (t.pri || 'Medium') + '"></span><span>' + who + '</span><span class="sp"></span>' +
       (t.status === 'done' ? '<span class="faint">Done ' + esc(t.doneOn ? fdue(t.doneOn) : '') + '</span>' : '<span class="' + (isOver(t) ? 'od' : 'faint') + '">' + esc(fdue(t.due)) + (isOver(t) ? ' · overdue' : '') + '</span>') + '</div>' +
@@ -113,15 +114,16 @@
 
   function modeBar() {
     return '<div class="seg tt-mode" style="margin-bottom:12px"><button class="' + (S.tmode === 'team' ? '' : 'on') + '" data-a="ttMode" data-v="client">Client tasks</button>' +
-      '<button class="' + (S.tmode === 'team' ? 'on' : '') + '" data-a="ttMode" data-v="team">Team tasks' + (openCount() ? ' (' + openCount() + ')' : '') + '</button></div>';
+      '<button class="' + (S.tmode === 'team' ? 'on' : '') + '" data-a="ttMode" data-v="team">Team tasks' + (openCount() ? ' (' + openCount() + ')' : '') + '</button>' +
+      '<button class="' + (S.tmode === 'hub' ? 'on' : '') + '" data-a="ttMode" data-v="hub">Team Hub</button></div>';
   }
   function openCount() { return list().filter(function (t) { return t.status !== 'done'; }).length; }
 
   // Wrap the Tasks page: add the switch on top of the client view, or show the team board.
   var _pt = PG.tasks;
-  PG.tasks = function () { return S.tmode === 'team' ? board() : modeBar() + _pt(); };
+  PG.tasks = function () { return S.tmode === 'team' ? board() : S.tmode === 'hub' && window.GXHub ? modeBar() + GXHub.render() : modeBar() + _pt(); };
 
-  ACT.ttMode = function (v) { S.tmode = v === 'team' ? 'team' : 'client'; render(); };
+  ACT.ttMode = function (v) { S.tmode = v === 'team' ? 'team' : v === 'hub' ? 'hub' : 'client'; render(); };
   ACT.ttMine = function () { F.who = me(); F.q = ''; render(); };
   ACT.ttAll = function () { F.who = 'all'; F.q = ''; render(); };
   ACT.ttShowDone = function () { F.showDone = !F.showDone; render(); };
@@ -149,26 +151,56 @@
       '<label class="f">Due date<input id="tt-due" type="date" value="' + esc(t ? t.due || '' : '') + '"></label>' +
       '<label class="f">Priority<select id="tt-pri">' + PRI.map(function (p) { return '<option ' + ((t ? t.pri || 'Medium' : 'Medium') === p ? 'selected' : '') + '>' + p + '</option>'; }).join('') + '</select></label></div>' +
       '<label class="f">Repeat<select id="tt-rep"><option value="">Does not repeat</option>' + Object.keys(REP).map(function (k) { return '<option value="' + k + '"' + (t && t.rep === k ? ' selected' : '') + '>' + REP[k] + '</option>'; }).join('') + '</select></label>' +
-      '<p class="faint sm" style="margin:-4px 0 0">When a repeating task is marked done, the next one is created with the next due date.</p>';
+      '<p class="faint sm" style="margin:-4px 0 0">When a repeating task is marked done, the next one is created with the next due date.</p>' +
+      '<div class="f" style="margin-top:10px"><span>Documents (PDF, PPT, Word, Excel, images)</span>' + fileList(t) +
+      '<input id="tt-files" type="file" multiple accept=".pdf,.ppt,.pptx,.doc,.docx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg" style="margin-top:6px"></div>';
   }
+  function fileList(t, ro) {
+    var fs = (t && t.files) || [];
+    return fs.length ? '<ul class="sm" style="margin:6px 0 0;padding-left:18px">' + fs.map(function (f, i) {
+      return '<li><a href="#" data-a="ttFile" data-v="' + esc(f.path || '') + '">' + esc(f.name) + '</a> <span class="faint">' + esc(f.by || '') + (f.at ? ' · ' + esc(fdue(f.at)) : '') + '</span>' +
+        (t && !ro ? ' <a href="#" style="color:var(--red)" data-a="ttFileDel" data-v="' + t.id + '|' + i + '">remove</a>' : '') + '</li>';
+    }).join('') + '</ul>' : '';
+  }
+  // Upload the files picked in the form to private storage (folder _team) and return the records to keep on the task.
+  async function pickFiles() {
+    var inp = el('tt-files'), out = [];
+    if (!inp || !inp.files.length) return out;
+    toast('Uploading…');
+    for (var i = 0; i < inp.files.length; i++) {
+      var f = inp.files[i];
+      var path = window.GXFiles ? await GXFiles.put('_team', f) : '';
+      out.push({ name: f.name, path: path, size: f.size, by: me(), at: TODAY_ISO });
+    }
+    return out;
+  }
+  ACT.ttFile = function (p) {
+    if (!p) { toast('Files are stored when the app is connected to Supabase'); return; }
+    ACT.fileOpen(p);
+  };
+  ACT.ttFileDel = function (v) {
+    var a = v.split('|'), t = find(a[0]); if (!t || !canEdit()) return;
+    (t.files || []).splice(+a[1], 1); save(); ACT.ttOpen(t.id); toast('Document removed from the task');
+  };
 
   ACT.ttNew = function () {
     if (!canEdit()) { toast('You can view these tasks but not add any'); return; }
     modal('<h2>New team task</h2>' + form(null) + '<div class="row" style="margin-top:12px"><button class="btn acc" data-a="ttCreate">Add task</button><button class="btn" data-a="closeM">Cancel</button></div>');
     setTimeout(function () { var i = el('tt-title'); if (i) i.focus(); }, 30);
   };
-  ACT.ttCreate = function () {
+  ACT.ttCreate = async function () {
     var title = (el('tt-title').value || '').trim();
     if (!title) { toast('Give the task a name'); return; }
-    var who = el('tt-who').value;
-    list().unshift({ id: nid(), title: title, notes: (el('tt-notes').value || '').trim(), who: who, by: me(), pri: el('tt-pri').value, due: el('tt-due').value || '', status: 'todo', created: TODAY_ISO, rep: el('tt-rep').value || undefined });
+    var who = el('tt-who').value, files;
+    try { files = await pickFiles(); } catch (e) { toast('Upload failed: ' + (e.message || e)); return; }
+    list().unshift({ files: files.length ? files : undefined, id: nid(), title: title, notes: (el('tt-notes').value || '').trim(), who: who, by: me(), pri: el('tt-pri').value, due: el('tt-due').value || '', status: 'todo', created: TODAY_ISO, rep: el('tt-rep').value || undefined });
     save(); closeM(); render(); toast((who ? 'Task assigned to ' + who : 'Task added'));
   };
 
   ACT.ttOpen = function (id) {
     var t = find(id); if (!t) return;
     if (!canEdit()) {
-      modal('<h2>' + esc(t.title) + '</h2><p class="muted sm">' + esc(t.notes || 'No details.') + '</p><p class="sm">Assigned to <b>' + esc(t.who || 'nobody') + '</b> · due ' + esc(fdue(t.due)) + ' · ' + esc(t.pri || 'Medium') + ' priority</p><div class="row"><button class="btn" data-a="closeM">Close</button></div>');
+      modal('<h2>' + esc(t.title) + '</h2><p class="muted sm">' + esc(t.notes || 'No details.') + '</p><p class="sm">Assigned to <b>' + esc(t.who || 'nobody') + '</b> · due ' + esc(fdue(t.due)) + ' · ' + esc(t.pri || 'Medium') + ' priority</p>' + (t.files && t.files.length ? '<p class="sm"><b>Documents</b></p>' + fileList(t, true) : '') + '<div class="row"><button class="btn" data-a="closeM">Close</button></div>');
       return;
     }
     modal('<h2>Team task</h2>' + form(t) + '<p class="faint sm">Added by ' + esc(t.by || 'someone') + (t.created ? ' on ' + esc(fdue(t.created)) : '') + (t.status === 'done' ? ' · done ' + esc(fdue(t.doneOn)) + (t.doneBy ? ' by ' + esc(t.doneBy) : '') : '') + '</p>' +
@@ -176,10 +208,12 @@
       (t.status !== 'done' ? '<button class="btn" data-a="ttMove2" data-v="' + t.id + '">Mark done</button>' : '<button class="btn" data-a="ttReopen2" data-v="' + t.id + '">Reopen</button>') +
       '<span class="sp"></span><button class="btn" style="color:var(--red)" data-a="ttDel" data-v="' + t.id + '">Delete</button><button class="btn" data-a="closeM">Cancel</button></div>');
   };
-  ACT.ttSave = function (id) {
+  ACT.ttSave = async function (id) {
     var t = find(id); if (!t) return;
     var title = (el('tt-title').value || '').trim(); if (!title) { toast('Give the task a name'); return; }
-    var was = t.who;
+    var was = t.who, nf;
+    try { nf = await pickFiles(); } catch (e) { toast('Upload failed: ' + (e.message || e)); return; }
+    if (nf.length) t.files = (t.files || []).concat(nf);
     t.title = title; t.notes = (el('tt-notes').value || '').trim(); t.who = el('tt-who').value; t.due = el('tt-due').value || ''; t.pri = el('tt-pri').value; t.rep = el('tt-rep').value || undefined;
     save(); closeM(); render(); toast(t.who && t.who !== was ? 'Reassigned to ' + t.who : 'Saved');
   };

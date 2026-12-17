@@ -242,5 +242,5 @@
     }
   };
 
-  window.GXWA = { draft: function (v) { var t = current(); if (t) WA.draft[t.wa] = v; }, state: WA };
+  window.GXWA = { call: call, draft: function (v) { var t = current(); if (t) WA.draft[t.wa] = v; }, state: WA };
 })();

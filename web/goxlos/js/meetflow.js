@@ -36,7 +36,27 @@
         '\n\nYou can see it in your GoXL portal. If this time does not work, reply to this message and we will find another.\n\nWarm regards,\nViraj Desai\nGoXL Consulting Solutions, Clarity Before Action';
       var wa = 'Hello ' + first + ', your meeting "' + m.title + '" with GoXL is ' + what + ': ' + when + (m.mode ? ' (' + m.mode + ')' : '') + (m.by ? ' with ' + m.by : '') + '. If this time does not work, just reply here. – GoXL';
       fire('meeting_set', c, { subject: subject, body: body, wa: wa });
+      autoWa(c, m, what, first, when);
     } catch (e) { }
+  }
+
+  // Send the WhatsApp notice straight away with the approved template meeting_reminder_v1 (WhatsApp only lets a business
+  // start a chat with an approved template). Skipped for cancellations, when not live, or when the client has no WhatsApp number.
+  async function autoWa(c, m, what, first, when) {
+    try {
+      if (what === 'cancelled' || !DB.live || !window.GXWA || !GXWA.call) return;
+      var k = ct(c), cfg = rule('meeting_set'); if (!cfg.on || !cfg.wa || !k.wa || digits(k.phone).length < 10) return;
+      var row = DB.outbox.find(function (x) { return x.ev === 'meeting_set' && x.ch === 'WhatsApp' && x.cid === c.id && x.status === 'Ready in WhatsApp'; }); if (!row) return;
+      var clean = function (s) { return String(s || '').replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim(); };
+      var d = dateOf(c, m), day = new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
+      row.status = 'Sending…';
+      await GXWA.call('send', { to: digits(k.phone), template: 'meeting_reminder_v1', lang: 'en', params: [clean(first), clean(m.title), day, clean(m.time || 'the planned time')] });
+      row.status = 'Sent'; row.sent = nowStamp(); row.err = '';
+    } catch (e) {
+      var r = DB.outbox.find(function (x) { return x.ev === 'meeting_set' && x.ch === 'WhatsApp' && x.cid === c.id && x.status === 'Sending…'; });
+      if (r) { r.status = 'Ready in WhatsApp'; r.err = (e && e.message) || 'Could not send'; }
+    }
+    save(); render();
   }
 
   // ---- plan a meeting ----

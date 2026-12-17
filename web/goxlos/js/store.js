@@ -287,7 +287,7 @@
     }
     for (var j = 0; j < plan.ups.length; j++) {
       var u = plan.ups[j];
-      if (u.table === 'client_items' && (u.kind === 'task' || u.kind === 'support')) {
+      if (u.table === 'client_items' && (u.kind === 'task' || u.kind === 'support' || u.kind === 'doc')) {
         var up = await sb.from('client_items').update({ data: clean(u.data) }).eq('client_id', u.client_id).eq('kind', u.kind).eq('key', u.key);
         if (up.error) throw up.error;
       } else if (u.table === 'clients') {

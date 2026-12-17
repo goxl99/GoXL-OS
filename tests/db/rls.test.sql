@@ -66,6 +66,8 @@ insert into client_items (client_id, kind, key, data) values
  ('cA','meeting','M-2','{"id":"M-2","status":"Draft","minutes":{"summary":["unreviewed AI notes"]}}'),
  ('cA','doc','d1','{"_k":"d1","name":"shared.pdf","shared":true,"path":"cA/u1/shared.pdf"}'),
  ('cA','doc','d2','{"_k":"d2","name":"private.pdf","shared":false,"path":"cA/u2/private.pdf"}'),
+ ('cA','doc','d4','{"_k":"d4","name":"review.pdf","shared":true,"path":"cA/u4/review.pdf","review":{"status":"Pending","ask":"2026-12-17","askBy":"GoXL"}}'),
+ ('cA','doc','d5','{"_k":"d5","name":"review2.pdf","shared":true,"path":"cA/u5/review2.pdf","review":{"status":"Pending","ask":"2026-12-17","askBy":"GoXL"}}'),
  ('cA','activity','a1','{"_k":"a1","t":"internal note"}'),
  ('cA','support','s1','{"_k":"s1","from":"goxl","text":"welcome"}'),
  ('cB','doc','d3','{"_k":"d3","name":"b.pdf","shared":true,"path":"cB/u3/b.pdf"}');
@@ -82,7 +84,7 @@ insert into storage.objects (bucket_id,name,owner_id) values
 begin;
 select t.login('00000000-0000-0000-0000-00000000000a');
 select t.check(t.n('select 1 from clients')=2, 'admin sees all clients');
-select t.check(t.n('select 1 from client_items')=12, 'admin sees all client items');
+select t.check(t.n('select 1 from client_items')=14, 'admin sees all client items');
 select t.check(t.n('select 1 from audit_log')>=0, 'admin can read audit log');
 select t.check(t.n('select 1 from org_items')=3, 'admin sees org items');
 select t.logout();
@@ -132,7 +134,7 @@ select t.check(t.n($$select 1 from client_items where client_id='cB'$$)=0, 'clie
 select t.check(t.n($$select 1 from client_items where kind='task'$$)=2, 'client sees own tasks');
 select t.check(t.n($$select 1 from client_items where kind='invoice'$$)=1, 'client sees only issued invoices');
 select t.check(t.n($$select 1 from client_items where kind='meeting'$$)=1, 'client sees only approved/scheduled meetings');
-select t.check(t.n($$select 1 from client_items where kind='doc'$$)=1, 'client sees only shared documents');
+select t.check(t.n($$select 1 from client_items where kind='doc'$$)=3, 'client sees only shared documents');
 select t.check(t.n($$select 1 from client_items where kind='activity'$$)=0, 'client cannot read internal activity');
 select t.check(t.n('select 1 from org_items')=0, 'client cannot read company records');
 select t.check(t.n('select 1 from settings')=1, 'client reads only the logo setting');
@@ -143,7 +145,16 @@ select t.check(not t.denied($$update client_items set data=jsonb_set(data,'{comm
 select t.check(not t.denied($$insert into client_items(client_id,kind,key,data) values('cA','doc','d9','{"name":"x","shared":true}')$$), 'client uploads a shared document');
 select t.check(not t.denied($$insert into client_items(client_id,kind,key,data) values('cA','support','s9','{"from":"client","text":"hello"}')$$), 'client sends a support message');
 select t.check(not t.denied($$update client_items set data=data||'{"seenC":true}' where client_id='cA' and kind='support' and key='s1'$$), 'client marks a message seen');
+select t.check(not t.denied($$update client_items set data=data||'{"review":{"status":"Approved","ask":"2026-12-17","askBy":"GoXL","at":"2026-12-18","by":"Client","comment":"Looks good"}}' where client_id='cA' and kind='doc' and key='d4'$$), 'client approves a document GoXL asked them to review');
 -- blocked writes
+select t.check(t.denied($$update client_items set data=data||'{"gxCheck":{"status":"Reviewed"}}' where client_id='cA' and kind='doc' and key='d1'$$), 'client cannot mark their own upload as reviewed by GoXL');
+select t.check(t.denied($$insert into client_items(client_id,kind,key,data) values('cA','doc','d10','{"name":"x","shared":true,"gxCheck":{"status":"Reviewed"}}')$$), 'client upload cannot claim it was reviewed');
+select t.check(not t.denied($$insert into client_items(client_id,kind,key,data) values('cA','doc','d11','{"name":"x","shared":true,"gxCheck":{"status":"Pending"}}')$$), 'client upload starts as waiting for GoXL to check');
+select t.check(t.denied($$update client_items set data=data||'{"review":{"status":"Approved"}}' where client_id='cA' and kind='doc' and key='d1'$$), 'client cannot approve a document with no review request');
+select t.check(t.denied($$update client_items set data=data||'{"review":{"status":"Changes requested","ask":"2026-12-17","askBy":"GoXL"}}' where client_id='cA' and kind='doc' and key='d5'$$), 'client cannot decide without a comment when asking for changes');
+select t.check(t.denied($$update client_items set data=data||'{"name":"renamed.pdf"}' where client_id='cA' and kind='doc' and key='d5'$$), 'client cannot rename a document');
+select t.check(t.denied($$update client_items set data=data||'{"review":{"status":"Approved","ask":"2099-01-01","askBy":"GoXL"}}' where client_id='cA' and kind='doc' and key='d5'$$), 'client cannot change the review request itself');
+select t.check(t.denied($$update client_items set data=data||'{"review":{"status":"Approved"}}' where client_id='cA' and kind='doc' and key='d2'$$), 'client cannot touch a private document');
 select t.check(t.denied($$update client_items set data=data||'{"status":"done"}' where client_id='cA' and kind='task' and key='T-002'$$), 'client cannot touch GoXL tasks');
 select t.check(t.denied($$update client_items set data=data||'{"due":99}' where client_id='cA' and kind='task' and key='T-001'$$), 'client cannot change due day');
 select t.check(t.denied($$update client_items set data=data||'{"owner":"GoXL"}' where client_id='cA' and kind='task' and key='T-001'$$), 'client cannot reassign');

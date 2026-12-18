@@ -1,0 +1,5 @@
+/* Star rating on session feedback */
+.stars{color:#E0A100;letter-spacing:1px;font-size:15px}
+.starpick{display:inline-flex;flex-direction:row-reverse;gap:2px}
+.starbtn{background:none;border:0;padding:0 2px;font-size:26px;line-height:1;color:#C9CFC6;cursor:pointer}
+.starbtn:hover,.starbtn:hover~.starbtn,.starbtn:focus-visible,.starbtn:focus-visible~.starbtn{color:#E0A100}

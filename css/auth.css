@@ -1,0 +1,15 @@
+#auth{position:fixed;inset:0;background:var(--bg);display:none;place-items:center;z-index:200;padding:16px;overflow:auto}
+#auth.on{display:grid}
+.authcard{width:100%;max-width:380px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:26px 24px;box-shadow:0 14px 40px rgba(22,48,42,.10)}
+.authlogo{height:64px;display:block;margin:0 auto 14px}
+.authcard h2{margin:0 0 4px;font-size:19px}
+.authcard .f{display:block;margin:10px 0;text-align:left}
+.authcard .f input{width:100%;margin-top:4px;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:#fff}
+.authmsg{min-height:20px;font-size:13px;color:var(--ink2);margin:4px 0 8px}
+.authmsg.bad{color:var(--red)}
+#syncs{display:none}
+#syncs.on{display:inline-block}
+#syncs.err{background:var(--red-l);color:var(--red);border-color:#F4B8B2}
+#syncs.ok{background:var(--g3);color:var(--g1);border-color:#A7F3D0}
+.pv:empty{display:none}
+body.clientuser #bPortal,body.clientuser #bAi,body.clientuser #bQc,body.clientuser #gs,body.clientuser #bBell,body.clientuser #menu,body.clientuser #colBtn,body.clientuser #asChip{display:none}

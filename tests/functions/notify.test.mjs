@@ -60,4 +60,30 @@ await t('rate limiting that never clears ends as failed, not stuck pending', asy
 await t('wrong secret is refused and nothing is sent', async () => {
   const r = await fire('nope'); assert.equal(r.status, 401); assert.equal(calls.length, 0); assert.equal(row().state, 'pending');
 });
+
+// ---- wording of the new events: what the email says, and that the person's note travels with it
+const send = async (fields) => { Object.assign(row(), fields); await fire(); return calls[0].body[0] ?? calls[0].body; };
+await t('a review request tells the client what to do and carries the note', async () => {
+  const m = await send({ kind: 'doc', event: 'review', status: 'Pending', title: 'Proposal.pdf', msg: 'Please confirm the fees' });
+  assert.match(m.subject, /please review Proposal\.pdf/i); assert.match(m.html, /asked you to review and approve/); assert.match(m.html, /Please confirm the fees/);
+});
+await t('the client approving or asking for changes reaches GoXL with the comment', async () => {
+  globalThis.__tables.profiles.push({ id: 'u-pm', email: 'pm@goxl.in', name: 'Sumit', role: 'Project Manager', status: 'Active' });
+  Object.assign(row(), { actor: 'u-client' });
+  const m = await send({ kind: 'doc', event: 'review', status: 'Changes requested', title: 'Proposal.pdf', msg: 'Fee in section 2 is wrong' });
+  assert.match(m.subject, /changes requested/); assert.match(m.html, /The client asked for changes/); assert.match(m.html, /Fee in section 2 is wrong/);
+  assert.ok(calls[0].body.some((x) => x.to[0] === 'pm@goxl.in'));
+});
+await t('GoXL approving or commenting on a client file is mailed to the client', async () => {
+  let m = await send({ kind: 'doc', event: 'check', status: 'Reviewed', title: 'Bank statement.pdf', msg: null });
+  assert.match(m.subject, /approved by GoXL/); assert.ok(calls[0].body.some((x) => x.to[0] === 'fenil@aspire.in'));
+  calls = []; reset(); m = await send({ kind: 'doc', event: 'check', status: 'Query', title: 'Bank statement.pdf', msg: 'Please send the last 6 months' });
+  assert.match(m.subject, /commented/); assert.match(m.html, /last 6 months/);
+});
+await t('sharing a document and editing a task each have their own wording', async () => {
+  let m = await send({ kind: 'doc', event: 'shared', status: null, title: 'Contract.pdf' });
+  assert.match(m.subject, /new document shared/); assert.match(m.html, /shared &quot;Contract\.pdf&quot; with you/);
+  calls = []; reset(); m = await send({ kind: 'task', event: 'edited', status: 'week', title: 'Send balance sheet', msg: 'Changed: due date' });
+  assert.match(m.subject, /task updated/); assert.match(m.html, /Changed: due date/);
+});
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

@@ -261,6 +261,57 @@ insert into client_items (client_id, kind, key, data) values ('cA','activity','a
 select t.logout();
 commit;
 select t.check((select count(*) from notification_queue where key='act-n1')=0, 'activity lines are not emailed');
+-- document and task events: shared, review (asked / decided), GoXL check, task details edited
+begin;
+select t.login('00000000-0000-0000-0000-00000000000a');
+insert into client_items (client_id, kind, key, data) values
+  ('cA','doc','nd-1','{"name":"Contract.pdf","by":"GoXL","shared":false}'::jsonb),
+  ('cA','doc','nd-2','{"name":"Bank statement.pdf","by":"Asha","shared":true,"gxCheck":{"status":"Pending"}}'::jsonb),
+  ('cA','task','nt-1','{"title":"Send balance sheet","owner":"Client","status":"week","due":10}'::jsonb),
+  ('cA','task','nt-2','{"title":"Internal prep","owner":"GoXL","status":"week","due":10}'::jsonb);
+select t.logout();
+commit;
+begin;
+select t.login('00000000-0000-0000-0000-00000000000a');
+update client_items set data = jsonb_set(data,'{shared}','true') where client_id='cA' and kind='doc' and key='nd-1';
+select t.logout();
+commit;
+select t.check((select count(*) from notification_queue where key='nd-1' and event='shared' and client_visible)=1, 'sharing a document with the client is emailed');
+begin;
+select t.login('00000000-0000-0000-0000-00000000000a');
+update client_items set data = data || '{"review":{"status":"Pending","ask":"2026-12-18","askBy":"Viraj","note":"Please confirm the fees"}}'::jsonb where client_id='cA' and kind='doc' and key='nd-1';
+select t.logout();
+commit;
+select t.check((select count(*) from notification_queue where key='nd-1' and event='review' and status='Pending' and msg='Please confirm the fees')=1, 'a review request is emailed with its note');
+begin;
+select t.login('00000000-0000-0000-0000-00000000000a');
+update client_items set data = jsonb_set(data,'{gxCheck}','{"status":"Query","by":"Viraj","note":"Send the last 6 months"}'::jsonb) where client_id='cA' and kind='doc' and key='nd-2';
+select t.logout();
+commit;
+select t.check((select count(*) from notification_queue where key='nd-2' and event='check' and status='Query' and msg='Send the last 6 months' and client_visible)=1, 'GoXL commenting on a client file is emailed to the client');
+begin;
+select t.login('00000000-0000-0000-0000-00000000000a');
+update client_items set data = jsonb_set(data,'{gxCheck}','{"status":"Reviewed","by":"Viraj","note":"Thanks, this is fine"}'::jsonb) where client_id='cA' and kind='doc' and key='nd-2';
+select t.logout();
+commit;
+select t.check((select count(*) from notification_queue where key='nd-2' and event='check')=2, 'a later approval is a separate email, not swallowed by the 10 minute rule');
+begin;
+select t.login('00000000-0000-0000-0000-00000000000a');
+update client_items set data = jsonb_set(data,'{name}','"Contract v2.pdf"') where client_id='cA' and kind='doc' and key='nd-1';
+select t.logout();
+commit;
+select t.check((select count(*) from notification_queue where key='nd-1' and event<>'created')=2, 'renaming a document sends nothing');
+begin;
+select t.login('00000000-0000-0000-0000-00000000000a');
+update client_items set data = data || '{"due":14,"priority":"High"}'::jsonb where client_id='cA' and kind='task' and key='nt-1';
+update client_items set data = jsonb_set(data,'{desc}','"Latest year only"') where client_id='cA' and kind='task' and key='nt-1';
+update client_items set data = jsonb_set(data,'{due}','12') where client_id='cA' and kind='task' and key='nt-2';
+select t.logout();
+commit;
+select t.check((select count(*) from notification_queue where key='nt-1' and event='edited' and msg='Changed: due date, priority')=1, 'changing a client task is emailed and says what changed');
+select t.check((select count(*) from notification_queue where key='nt-1' and event='edited')=1, 'several edits within 10 minutes send one email');
+select t.check((select count(*) from notification_queue where key='nt-2' and event='edited')=0, 'details of GoXL''s own internal tasks are not emailed');
+delete from client_items where client_id='cA' and key in ('nd-1','nd-2','nt-1','nt-2');
 begin;
 select t.login('00000000-0000-0000-0000-00000000000c');
 select t.check(t.denied($$select * from notification_queue$$), 'app users cannot read the email queue');

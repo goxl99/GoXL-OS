@@ -83,7 +83,7 @@
     return hd('Clients', 'One workspace per client.', right) + '<div class="card tw"><table><thead><tr><th>Code</th><th>Client</th><th>Founder</th><th>Status</th><th>Progress</th><th>Health</th><th>Value (excl. GST)</th><th>Goal · achieved</th><th></th></tr></thead><tbody>' +
       DB.clients.map(function (c) {
         var f = c.fin || {}, goal = +f.goal || 0, ach = +f.achieved || 0, p = goal ? Math.min(100, Math.round(ach / goal * 100)) : 0;
-        return '<tr class="click" data-a="openClient" data-v="' + c.id + '"><td class="faint">' + esc(c.code) + '</td><td><b>' + esc(c.name) + '</b><div class="faint sm">' + esc(c.city) + '</div></td><td>' + esc(c.founder) + '</td><td>' + pill(c.status, 'g') + '</td>' +
+        return '<tr class="click" data-a="openClient" data-v="' + c.id + '"><td class="faint">' + esc(c.code) + '</td><td><b>' + esc(c.name) + '</b><div class="faint sm">' + esc(c.city) + '</div></td><td>' + esc(c.founder) + '</td><td>' + pill(c.status, holdCol(c.status)) + '</td>' +
           '<td style="min-width:120px">' + uProg(c) + '%' + bar(uProg(c)) + '</td><td>' + ((c.stages || []).length || c.lcc ? pill(health(c), hcol(health(c))) : '–') + '</td>' +
           '<td class="tnum">' + (c.value ? inr(c.value) : '–') + '</td>' +
           '<td style="min-width:130px">' + (goal || ach ? '<span class="tnum">' + money(ach) + '</span><span class="faint sm"> of ' + (goal ? money(goal) : '–') + '</span>' + (goal ? bar(p) : '') : '<span class="faint">–</span>') + '</td>' +

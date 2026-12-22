@@ -1,0 +1,37 @@
+"""Pause / stop / exit and resume a client, plus the sign-in additions."""
+import os
+HERE = os.path.dirname(os.path.abspath(__file__))
+src = open(os.path.join(HERE, 'auth_flow.py')).read().split('with sync_playwright() as p:')[0]
+exec(src)
+
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+    pg, errs = fresh(b)
+    pg.goto(BASE); pg.wait_for_selector('#ae')
+    pg.click('#alink'); check('link needs an email', 'Type your email' in pg.inner_text('.authmsg'))
+    pg.click('#ashow'); check('password can be shown', pg.get_attribute('#ap', 'type') == 'text')
+    login(pg, 'admin@goxl.in'); pg.wait_for_selector('#main h1')
+    bell = lambda: pg.evaluate("() => notifItems().filter(x => x.t.startsWith('Overdue')).length")
+    before = bell()
+    pg.evaluate("() => ACT.openClient('c1')"); pg.click('[data-a=holdAsk]')
+    pg.click('[data-a=holdSave]'); check('reason required', pg.is_visible('#hd-why'))
+    pg.select_option('#hd-s', 'Paused'); pg.fill('#hd-why', 'Founder away'); pg.click('[data-a=holdSave]')
+    pg.wait_for_selector('[data-a=holdResume]')
+    check('paused stored', pg.evaluate("() => C('c1').status") == 'Paused')
+    check('no overdue reminders while paused', before > 0 and bell() == 0, (before, bell()))
+    pg.evaluate("() => go('tasks')"); check('tasks hidden from work pages', 'balance sheet' not in pg.inner_text('#main'))
+    check('full list restored', pg.evaluate("() => DB.clients.length") == 1)
+    pg.evaluate("() => go('clients')"); pg.click('[data-a=holdFilter][data-v=Active]'); check('filtered out of Active', 'Asha Foods' not in pg.inner_text('#main table'))
+    pg.click('[data-a=holdFilter][data-v=Paused]'); check('listed under Paused', 'Asha Foods' in pg.inner_text('#main table'))
+    pg.evaluate("() => GXStore.flush()"); check('nothing pending or deleted', not [x for x in pg.evaluate("() => GXStore.pending()") if x.startswith('deleted')])
+    pg.evaluate("() => ACT.openClient('c1')"); pg.click('[data-a=holdResume]'); pg.wait_for_selector('[data-a=holdAsk]')
+    check('resumed, reminders back', pg.evaluate("() => C('c1').status") == 'Active' and bell() == before)
+    pg.click('[data-a=holdAsk]'); pg.select_option('#hd-s', 'Exited'); pg.fill('#hd-why', 'Engagement ended'); pg.click('[data-a=holdSave]')
+    pg.wait_for_selector('[data-a=holdResume]')
+    check('exit switches logins off', pg.evaluate("() => C('c1').portal.every(u => u.status === 'Disabled')"), pg.evaluate("() => C('c1').portal"))
+    pg.click('[data-a=holdResume]'); pg.wait_for_selector('[data-a=holdAsk]')
+    check('resume switches logins on', pg.evaluate("() => C('c1').portal.every(u => u.status === 'Active')"), pg.evaluate("() => C('c1').portal"))
+    check('no page errors', not errs, errs)
+    b.close()
+bad = [r for r in results if not r[1]]
+print(len(results), 'checks,', len(bad), 'failed'); sys.exit(1 if bad else 0)

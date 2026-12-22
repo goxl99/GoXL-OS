@@ -16,3 +16,9 @@ DirectoryIndex index.html
 <IfModule mod_mime.c>
   AddType application/javascript .js
 </IfModule>
+# One address only: a login saved on goxl.in is not visible on www.goxl.in.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{HTTP_HOST} ^goxl\.in$ [NC]
+  RewriteRule ^(.*)$ https://www.goxl.in/goxlos/$1 [R=302,L]
+</IfModule>

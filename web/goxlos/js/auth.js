@@ -18,6 +18,21 @@
   function redirectUrl() { return GXStore.cfg.siteUrl || location.origin + location.pathname; }
   function tooSoon(err) { return !!err && (err.status === 429 || /rate limit|only request this after/i.test(err.message || '')); }
 
+  // A person who came by an invite or reset link must finish choosing a password, even after a reload.
+  function needPw(uid, on) {
+    var k = 'goxl.needPw.' + uid;
+    try {
+      if (on === true) localStorage.setItem(k, '1'); else if (on === false) localStorage.removeItem(k);
+      return !!localStorage.getItem(k);
+    } catch (e) { return !!on; }
+  }
+  // Ask the browser to save (or replace) this password. Chrome and Edge support it; others use their own prompt.
+  function savePassword(email, password) {
+    try {
+      if (window.PasswordCredential && email) navigator.credentials.store(new window.PasswordCredential({ id: email, password: password })).catch(function () {});
+    } catch (e) {}
+  }
+
   function loginScreen(msg) {
     return new Promise(function (resolve) {
       frame('<h2>Sign in to GoXL OS</h2><p class="muted sm">Team and client logins are created by GoXL. Ask your admin if you need one.</p>' +
@@ -45,6 +60,8 @@
         var r = await sb.auth.signInWithPassword({ email: email, password: root.querySelector('#ap').value });
         if (r.error) { btn.disabled = false; note('That email and password did not match. Use "Email me a sign-in link" to get in without it.', true); return; }
         keepEmail(email);
+        savePassword(email, root.querySelector('#ap').value);
+        needPw(r.data.session.user.id, false);   // they know their password
         resolve(r.data.session);
       };
       root.querySelector('#afg').onclick = function (e) { e.preventDefault(); forgotScreen().then(function () { loginScreen().then(resolve); }); };
@@ -85,6 +102,7 @@
         if (a !== b) return note('The two passwords do not match.', true);
         var r = await sb.auth.updateUser({ password: a });
         if (r.error) return note(r.error.message, true);
+        savePassword(email, a);
         await sb.rpc('clear_must_change_password');
         resolve();
       };
@@ -111,7 +129,9 @@
       if (BOOT_HASH) history.replaceState(null, '', location.pathname + location.search);
       var msg = linkErr ? 'That link has expired or was already used. Request a new one.' : '';
       if (!s) s = await loginScreen(msg);
-      else if (type === 'invite' || type === 'recovery') await setPasswordScreen(type, s.user.email);
+      var byLink = type === 'invite' || type === 'recovery';
+      if (s && byLink) needPw(s.user.id, true);
+      if (needPw(s.user.id)) { await setPasswordScreen(byLink ? type : 'change', s.user.email); needPw(s.user.id, false); }
 
       var p = await getProfile(s.user.id);
       if (!p) return blockedScreen('This login is not linked to a GoXL profile. Ask your admin to add you.');

@@ -18,6 +18,10 @@
   function redirectUrl() { return GXStore.cfg.siteUrl || location.origin + location.pathname; }
   function tooSoon(err) { return !!err && (err.status === 429 || /rate limit|only request this after/i.test(err.message || '')); }
 
+  // otp_disabled is how Supabase says "no such login" for a sign-in link; every other error means no mail went out.
+  function sendFailed(err) { return !!err && err.code !== 'otp_disabled' && !/signups not allowed/i.test(err.message || ''); }
+  var SEND_FAILED = 'We could not send the email. Please contact GoXL to get back in.';
+
   // A person who came by an invite or reset link must finish choosing a password, even after a reload.
   function needPw(uid, on) {
     var k = 'goxl.needPw.' + uid;
@@ -50,7 +54,8 @@
         btn.disabled = true; note('Sending…'); keepEmail(email);
         var r = await sb.auth.signInWithOtp({ email: email, options: { shouldCreateUser: false, emailRedirectTo: redirectUrl() } });
         if (tooSoon(r.error)) note('A link was just sent. Check your inbox, or try again in a minute.', true);
-        else note('If that email has a login, a sign-in link is on its way. Open it on this device.');   // same answer either way
+        else if (sendFailed(r.error)) note(SEND_FAILED, true);
+        else note('If that email has a login, a sign-in link is on its way. Open it on this device.');   // same answer for unknown emails
         setTimeout(function () { btn.disabled = false; }, 60000);
       };
       root.querySelector('#af').onsubmit = async function (e) {
@@ -79,7 +84,8 @@
         e.preventDefault();
         var r = await sb.auth.resetPasswordForEmail(root.querySelector('#ae').value.trim(), { redirectTo: redirectUrl() });
         if (tooSoon(r && r.error)) return note('A link was just sent. Check your inbox, or try again in a minute.', true);
-        note('If that email has a login, a reset link is on its way.');   // same answer either way
+        if (sendFailed(r && r.error)) return note(SEND_FAILED, true);
+        note('If that email has a login, a reset link is on its way.');   // same answer for unknown emails
       };
     });
   }

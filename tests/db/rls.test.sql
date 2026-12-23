@@ -518,5 +518,26 @@ delete from client_items where key in ('M-REQ1','S-9');
 -- ---- ordering ----
 select t.check((select array_agg(key order by seq) from client_items where client_id='cA' and kind='invoice')=array['INV-001','INV-002'], 'seq preserves insertion order');
 
+-- ---- attendance and team projects ----
+begin;
+select t.login('00000000-0000-0000-0000-00000000000c');
+select t.check((select user_id from attendance_save()) = '00000000-0000-0000-0000-00000000000c', 'staff can record attendance');
+select t.check((select note from attendance_save('did work')) = 'did work', 'staff can save a daily update');
+select t.check(t.denied($$update attendance set check_in = now() - interval '3 hours'$$), 'staff cannot edit attendance times');
+select t.check(t.denied($$insert into org_items (kind,key,data) values ('tproject','TP-X','{}')$$), 'a team member cannot create a project');
+select t.logout();
+select t.login('00000000-0000-0000-0000-00000000000d');
+select t.check(t.n($$select 1 from attendance$$)=0, 'staff do not see each other''s attendance');
+select t.logout();
+select t.login('00000000-0000-0000-0000-00000000000b');
+select t.check(t.n($$select 1 from attendance$$)=1, 'a project manager sees the team attendance');
+select t.check(not t.denied($$insert into org_items (kind,key,data) values ('tproject','TP-1','{}')$$), 'a project manager can create a project');
+select t.logout();
+select t.login('00000000-0000-0000-0000-00000000000e');
+select t.check(t.denied($$select attendance_save()$$), 'a client cannot record attendance');
+select t.check(t.n($$select 1 from attendance$$)=0 and t.n($$select 1 from org_items where kind='tproject'$$)=0, 'a client sees neither attendance nor projects');
+select t.logout();
+commit;
+
 select ok, name from t.results where not ok;
 select format('%s checks, %s failed', count(*), count(*) filter (where not ok)) as summary from t.results;

@@ -48,6 +48,7 @@
     }).join('');
 
     return hd('Team Hub', 'Everything the team is working on in one place: meetings and sessions with their owner, team tasks, and the documents attached to them.', '') +
+      (window.GXDaily ? GXDaily.render() : '') +
       '<div class="row" style="margin-bottom:12px">' + sel + '<button class="sc ' + (who === 'all' ? 'on' : '') + '" data-a="thWho" data-v="all">Whole team</button></div>' +
       '<div class="row th-people" style="margin-bottom:14px;flex-wrap:wrap">' + people + '</div>' +
       '<div class="card tw"><h3>Meetings and sessions <span class="faint sm">upcoming, with owner</span></h3><table><thead><tr><th>When</th><th>Meeting</th><th>Client</th><th>Owner</th><th>Status</th></tr></thead><tbody>' + mRows + '</tbody></table></div>' +

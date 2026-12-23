@@ -80,7 +80,7 @@
       else act = '<button class="btn sm" data-a="ttMove" data-v="' + t.id + '|todo">Reopen</button>';
     }
     return '<div class="tt-card' + (t.status === 'done' ? ' tt-done' : '') + '" data-tt="' + t.id + '">' +
-      '<div class="tt-t"><a href="#" data-a="ttOpen" data-v="' + t.id + '">' + esc(t.title) + '</a>' + (REP[t.rep] ? ' <span class="faint sm" title="Repeats">↻ ' + REP[t.rep] + '</span>' : '') + '</div>' +
+      '<div class="tt-t"><a href="#" data-a="ttOpen" data-v="' + t.id + '">' + esc(t.title) + '</a>' + (t.project ? ' <span class="faint sm">' + esc(t.project) + '</span>' : '') + (REP[t.rep] ? ' <span class="faint sm" title="Repeats">↻ ' + REP[t.rep] + '</span>' : '') + '</div>' +
       ((t.files && t.files.length) ? '<div class="faint sm" style="margin-top:4px">📎 ' + t.files.length + ' document' + (t.files.length > 1 ? 's' : '') + '</div>' : '') +
       (t.notes ? '<div class="tt-n">' + esc(t.notes.length > 110 ? t.notes.slice(0, 110) + '…' : t.notes) + '</div>' : '') +
       '<div class="tt-m"><span class="pd ' + (t.pri || 'Medium') + '"></span><span>' + who + '</span><span class="sp"></span>' +
@@ -137,6 +137,11 @@
     if (!canEdit()) { toast('You can view these tasks but not change them'); return; }
     var p = v.split('|'), t = find(p[0]); if (!t) return;
     t.status = p[1];
+    // start and end times, shown in Team Hub > Team today
+    var now = new Date().toISOString();
+    if (p[1] === 'progress') t.startedAt = t.startedAt || now;
+    if (p[1] === 'done') t.doneAt = now; else delete t.doneAt;
+    if (p[1] === 'todo') delete t.startedAt;
     if (p[1] === 'done') { t.doneOn = TODAY_ISO; t.doneBy = me(); } else { delete t.doneOn; delete t.doneBy; }
     save(); render();
     toast(p[1] === 'done' && t.nextId && find(t.nextId) ? 'Marked done. Next one created for ' + fdue(find(t.nextId).due) + ': ' + t.title : p[1] === 'done' ? 'Marked done: ' + t.title : p[1] === 'progress' ? 'Started: ' + t.title : 'Reopened: ' + t.title);

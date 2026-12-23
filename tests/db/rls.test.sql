@@ -539,5 +539,15 @@ select t.check(t.n($$select 1 from attendance$$)=0 and t.n($$select 1 from org_i
 select t.logout();
 commit;
 
+-- ---- bank lines ----
+begin;
+select t.login('00000000-0000-0000-0000-00000000000d');
+select t.check(t.denied($$insert into org_items (kind,key,data) values ('bankline','BL-0','{}')$$), 'staff without accounts access cannot add a bank line');
+select t.logout();
+select t.login('00000000-0000-0000-0000-00000000000e');
+select t.check(t.n($$select 1 from org_items where kind='bankline'$$)=0 and t.denied($$insert into org_items (kind,key,data) values ('bankline','BL-1','{}')$$), 'a client cannot see or add bank lines');
+select t.logout();
+commit;
+
 select ok, name from t.results where not ok;
 select format('%s checks, %s failed', count(*), count(*) filter (where not ok)) as summary from t.results;

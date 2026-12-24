@@ -160,6 +160,8 @@ select t.check(t.denied($$update client_items set data=data||'{"due":99}' where 
 select t.check(t.denied($$update client_items set data=data||'{"owner":"GoXL"}' where client_id='cA' and kind='task' and key='T-001'$$), 'client cannot reassign');
 select t.check(t.denied($$update client_items set data=data||'{"comments":[]}' where client_id='cA' and kind='task' and key='T-001'$$), 'client cannot delete comments');
 select t.check(t.denied($$update client_items set data=data||'{"status":"backlog"}' where client_id='cA' and kind='task' and key='T-001'$$), 'client cannot set arbitrary status');
+select t.check(not t.denied($$update client_items set data=data||'{"status":"review"}' where client_id='cA' and kind='task' and key='T-001'$$), 'client can send own task for review');
+select t.check(not t.denied($$update client_items set data=data||jsonb_build_object('status','waiting','comments',(data->'comments')||'[{"text":"Help needed","help":true}]'::jsonb) where client_id='cA' and kind='task' and key='T-001'$$), 'client can ask for help on own task');
 select t.check(t.denied($$insert into client_items(client_id,kind,key,data) values('cA','task','T-9','{"owner":"Client"}')$$), 'client cannot create tasks');
 select t.check(t.denied($$insert into client_items(client_id,kind,key,data) values('cA','doc','d8','{"name":"x","shared":false}')$$), 'client cannot add private docs');
 select t.check(t.denied($$insert into client_items(client_id,kind,key,data) values('cB','doc','d7','{"name":"x","shared":true}')$$), 'client cannot write into another client');

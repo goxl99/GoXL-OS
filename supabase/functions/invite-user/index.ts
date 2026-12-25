@@ -4,7 +4,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { json, preflight } from "../_shared/cors.ts";
 
-const ROLES = ["Super Admin", "Founder / Director", "Project Manager", "Team Member", "Finance", "External Collaborator", "Client"];
+const ROLES = ["Super Admin", "Founder / Director", "Project Manager", "Team Member", "Finance", "External Collaborator", "Client", "Tech Member"];
 const PAGES = ["overview","tasks","calendar","support","crm","proposals","contracts","clients","projects","meetings","preport",
   "accdash","invoices","payments","expenses","bills","team","users","reports","documents","communication","integrations","settings"];
 const SITE_URL = (Deno.env.get("SITE_URL") ?? "https://www.goxl.in/goxlos/").replace(/\/?$/, "/");

@@ -33,8 +33,8 @@ Deno.serve(async (req) => {
   const { data: u, error: uErr } = await userClient.auth.getUser();
   if (uErr || !u?.user) return json(req, { error: "unauthorized" }, 401);
   const admin = createClient(url, service, { auth: { persistSession: false } });
-  const { data: profile } = await admin.from("profiles").select("status, client_id").eq("id", u.user.id).maybeSingle();
-  if (!profile || profile.status !== "Active" || profile.client_id) return json(req, { error: "forbidden" }, 403);
+  const { data: profile } = await admin.from("profiles").select("status, client_id, role").eq("id", u.user.id).maybeSingle();
+  if (!profile || profile.status !== "Active" || profile.client_id || profile.role === "Tech Member") return json(req, { error: "forbidden" }, 403);
 
   // 2. Validate the request.
   let body: any;

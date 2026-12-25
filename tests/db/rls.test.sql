@@ -551,5 +551,113 @@ select t.check(t.n($$select 1 from org_items where kind='bankline'$$)=0 and t.de
 select t.logout();
 commit;
 
+\set A '00000000-0000-0000-0000-0000000000f1'
+\set B '00000000-0000-0000-0000-0000000000f2'
+\set D '00000000-0000-0000-0000-00000000000a'
+-- ---- GoXL Tech member ----
+begin;
+insert into auth.users(id,email) values (:'A','ayush@t.in'),(:'B','pranjal@t.in');
+insert into profiles(id,email,name,role,status,access) values
+ (:'A','ayush@t.in','Ayush K','Tech Member','Active','{"tasks":"edit","crm":"edit","clients":"edit"}'),
+ (:'B','pranjal@t.in','Pranjal S','Tech Member','Active','{}');
+insert into org_items(kind,key,data) values
+ ('tproject','TP-T','{"name":"Bot","code":"GXL-C-9","biz":"GoXL Tech","notes":"secret"}'),
+ ('tproject','TP-C','{"name":"Consulting job","biz":"GoXL Consulting"}'),
+ ('ttask','TA','{"title":"A work","who":"Ayush K","status":"todo","due":"2020-01-01","projectId":"TP-T"}'),
+ ('ttask','TB','{"title":"B waits","who":"Pranjal S","status":"todo","projectId":"TP-T","deps":["TA"],"notes":"private"}'),
+ ('ttask','TC','{"title":"Unrelated","who":"Pranjal S","status":"todo","projectId":"TP-T"}'),
+ ('lead','L-T','{"company":"X"}');
+select t.login(:'A');
+select t.check(t.n($$select 1 from org_items$$)=0 and t.n($$select 1 from client_items$$)=0 and t.n($$select 1 from clients$$)=0 and t.n($$select 1 from settings$$)=0, 'tech member reads no company tables, even with old page access left on the login');
+select t.check(t.n($$select 1 from profiles$$)=1, 'tech member sees only their own profile');
+select t.check(t.denied($$insert into org_items (kind,key,data) values ('comm','C-X','{}')$$), 'tech member cannot append company records');
+select t.check(jsonb_array_length(tech_home()->'tasks')=1, 'tech member sees own task only');
+select t.check(tech_home()->'tasks'->0->'blocks'->0->>'title'='B waits', 'tech member sees the task they are blocking');
+select t.check(not (tech_home()::text ilike '%private%') and not (tech_home()::text ilike '%Unrelated%') and not (tech_home()::text ilike '%secret%') and not (tech_home()::text ilike '%Consulting job%'), 'no hidden task, note or project leaks');
+select tech_set_status('TA','progress');
+select tech_timer('TA');
+select t.check(tech_home()->>'running'='TA', 'timer runs');
+select tech_set_status('TA','done');
+select t.check(tech_home()->>'running' is null and tech_home()->'tasks'->0->>'status'='done', 'done stops the timer');
+select t.check(t.denied($$select tech_set_status('TB','done')$$) and t.denied($$select tech_timer('TC')$$) and t.denied($$select tech_set_status('nope','done')$$), 'tech member cannot touch other tasks');
+select t.check(t.denied($$select tech_require_own('TA')$$), 'internal helpers are not callable');
+select t.check(t.denied($$insert into tech_grants values (auth.uid(),'dash','','')$$) and t.denied($$select tech_dashboard(current_date,current_date)$$), 'tech member cannot grant themselves anything');
+select t.check(t.denied(format($$insert into storage.objects(bucket_id,name) values ('client-files','_tech/%s/x/a.pdf')$$, :'B')) and t.denied($$insert into storage.objects(bucket_id,name) values ('client-files','_team/x/a.pdf')$$), 'tech member uploads only into own folder');
+insert into storage.objects(bucket_id,name) values ('client-files','_tech/' || :'A' || '/x/a.pdf');
+select t.check(t.denied(format($$select tech_add_file(null,'_tech/%s/x/a.pdf','a')$$, :'B')) and t.denied(format($$select tech_add_file('TB','_tech/%s/x/a.pdf','a')$$, :'A')), 'file records only for own folder and own task');
+select tech_send_review(tech_add_file('TA','_tech/' || :'A' || '/x/a.pdf','a.pdf'));
+select t.check(tech_home()->'files'->0->>'status'='review', 'file sent for review');
+select t.check(t.denied($$select tech_review((select id from tech_files limit 1), true)$$), 'member cannot approve own file');
+select t.check((select note from attendance_save('x'))='x', 'tech member records attendance');
+select t.logout();
+select t.login(:'B');
+select t.check(t.n($$select 1 from storage.objects$$)=0 and t.n($$select 1 from tech_files$$)=0 and t.n($$select 1 from tech_time$$)=0 and t.n($$select 1 from attendance$$)=0, 'one member sees nothing of another');
+select t.check((tech_home()->'tasks') @> '[{"id":"TB"}]' and (tech_home()->'tasks')::text like '%A work%', 'member sees what their task depends on');
+select t.logout();
+select t.login(:'D');
+select tech_review((select id from tech_files limit 1), false, 'fix page 2');
+insert into tech_grants values (:'B','project','TP-C',''),(:'B','doc','_tech/' || :'A' || '/x/a.pdf','a.pdf');
+select t.check((tech_dashboard('2000-01-01','2100-01-01')->>'projects')::int=1 and (tech_dashboard('2000-01-01','2100-01-01')->>'blocked')::int=0 and (tech_dashboard('2000-01-01','2100-01-01')->>'done')::int=1, 'admin dashboard counts Tech work');
+select t.check(jsonb_array_length(tech_dashboard(current_date-1,current_date+1,:'A')->'people')=1, 'dashboard filters by person');
+select t.logout();
+select t.login(:'B');
+select t.check(t.n($$select 1 from storage.objects$$)=1, 'a shared document becomes visible');
+select t.check(not ((tech_home()->'projects')::text like '%Consulting%'), 'a Consulting project is never listed, even if granted');
+select t.logout();
+update profiles set name='Ayush K' where id=:'B';
+select t.login(:'A');
+select t.check(jsonb_array_length(tech_home()->'tasks')=0, 'two logins with one name match no tasks');
+select t.logout();
+update profiles set status='Disabled' where id=:'A';
+select t.login(:'A');
+select t.check(t.denied($$select tech_home()$$) and t.n($$select 1 from tech_files$$)=0, 'a disabled member gets nothing');
+select t.logout();
+delete from org_items where key in ('TP-T','TP-C','TA','TB','TC','L-T');
+delete from storage.objects where name like '\_tech/%';
+delete from profiles where id in (:'A',:'B');
+commit;
+
+-- ---- Team Space ----
+\set C '00000000-0000-0000-0000-00000000000e'
+\set F '00000000-0000-0000-0000-0000000000f3'
+\set G '00000000-0000-0000-0000-0000000000f4'
+begin;
+insert into auth.users(id,email) values (:'F','m1@t.in'),(:'G','m2@t.in');
+insert into profiles(id,email,name,role,status) values (:'F','m1@t.in','Mem One','Tech Member','Active'),(:'G','m2@t.in','Mem Two','Tech Member','Active');
+select t.login(:'D');
+insert into ladder_steps(user_id,title,path) values (:'F','Deep Work','_ladder/x/a.pdf');
+insert into storage.objects(bucket_id,name) values ('client-files','_ladder/x/a.pdf');
+select t.logout();
+select t.login(:'F');
+select t.check(t.n($$select 1 from ladder_steps$$)=1 and t.n($$select 1 from storage.objects where name like '\_ladder/%'$$)=1, 'member sees own ladder step and its file');
+select ladder_mark((select id from ladder_steps), 'done', 'good');
+select t.check((select status from ladder_steps)='done', 'member marks own step');
+select t.check(t.denied($$update ladder_steps set title='x'$$) and t.denied($$insert into ladder_steps(user_id,title) values (auth.uid(),'x')$$), 'member cannot edit or add ladder steps');
+insert into chat_messages(body) values ('hello');
+insert into ideas(title) values ('An idea');
+select t.check((select by_name from chat_messages)='Mem One', 'name is stamped by the server');
+select t.check(t.denied($$insert into chat_messages(body,by_name) values ('x','Viraj')$$) and t.denied($$update chat_messages set body='y'$$) and t.denied($$update ideas set title='y'$$), 'nobody can post as another person or edit posts');
+update ideas set status='Building';
+select t.check((select status from ideas)='New', 'member cannot set idea status');
+insert into storage.objects(bucket_id,name) values ('client-files','_hub/' || :'F' || '/x/n.pdf');
+select t.logout();
+select t.login(:'G');
+select t.check(t.n($$select 1 from ladder_steps$$)=0 and t.n($$select 1 from storage.objects where name like '\_ladder/%'$$)=0, 'ladder is private to each person');
+select t.check(t.denied($$select ladder_mark((select 1), 'done')$$), 'cannot mark another person''s step');
+select t.check(t.n($$select 1 from chat_messages$$)=1 and t.n($$select 1 from ideas$$)=1 and t.n($$select 1 from storage.objects where name like '\_hub/%'$$)=1, 'team shares chat, ideas and hub files');
+delete from chat_messages;
+select t.check(t.n($$select 1 from chat_messages$$)=1, 'cannot delete another person''s message');
+insert into idea_votes(idea_id) select id from ideas;
+select t.check(t.denied($$insert into idea_votes(idea_id) select id from ideas$$), 'one vote per person');
+select t.check(t.n($$select 1 from profiles$$)=1 and t.n($$select 1 from org_items$$)=0, 'Team Space opens nothing else');
+select t.logout();
+select t.login(:'C');
+select t.check(t.n($$select 1 from chat_messages$$)=0 and t.n($$select 1 from ideas$$)=0 and t.n($$select 1 from hub_items$$)=0 and t.denied($$insert into chat_messages(body) values ('x')$$), 'a client sees nothing of Team Space');
+select t.logout();
+delete from storage.objects where name like '\_ladder/%' or name like '\_hub/%';
+delete from chat_messages; delete from ideas;
+delete from profiles where id in (:'F',:'G');
+commit;
+
 select ok, name from t.results where not ok;
 select format('%s checks, %s failed', count(*), count(*) filter (where not ok)) as summary from t.results;

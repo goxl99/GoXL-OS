@@ -1,0 +1,7 @@
+.ts-item{margin-bottom:12px}
+.ts-item .row{margin-top:8px;flex-wrap:wrap}
+.ts-item .row:first-child{margin-top:0}
+.ts-wide{width:100%;margin-top:8px}
+.ts-grow{flex:1;min-width:180px}
+.ts-chat{height:52vh;overflow:auto}
+.ts-chat .bub{white-space:pre-wrap;overflow-wrap:anywhere}

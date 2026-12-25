@@ -33,10 +33,11 @@ const ROLES={'Super Admin':()=>Object.fromEntries(ALLP.map(p=>[p,'edit'])),
  'Project Manager':()=>({overview:'view',tasks:'edit',calendar:'edit',support:'edit',clients:'edit',projects:'edit',meetings:'edit',preport:'view',documents:'edit',communication:'view',proposals:'view'}),
  'Team Member':()=>({tasks:'edit',calendar:'view',clients:'view',meetings:'view',documents:'view'}),
  'Finance':()=>({overview:'view',accdash:'edit',invoices:'edit',payments:'edit',expenses:'edit',bills:'edit',reports:'view',documents:'view',clients:'view'}),
- 'External Collaborator':()=>({tasks:'view',documents:'view'})};
+ 'External Collaborator':()=>({tasks:'view',documents:'view'}),
+ 'Tech Member':()=>({})};
 const roleAccess=r=>({...(ROLES[r]||ROLES['Team Member'])()});
 const effAs=()=>S.as||(window.GX_ME&&!GX_ME.isClient&&GX_ME.role!=='Super Admin'?GX_ME.id:null);
-const can=pg=>{const as=effAs();if(!as)return true;const u=DB.users.find(x=>x.id===as);return !!u&&u.status!=='Disabled'&&(u.access[pg]||'none')!=='none'};
+const can=pg=>{if(window.GXTeam&&GXTeam.has(pg))return GXTeam.visible();if(pg==='tech')return !!window.GXTech&&GXTech.visible();const as=effAs();if(!as)return true;const u=DB.users.find(x=>x.id===as);return !!u&&u.status!=='Disabled'&&(u.access[pg]||'none')!=='none'};
 let tn=0;
 const T=(stage,deliv,title,owner,who,type,due,status,o={})=>({id:'T-'+String(++tn).padStart(3,'0'),title,stage,deliv,owner,who,type,due,status,evidence:o.ev||'',answer:o.ans||'',comments:o.cm||[],desc:o.desc||''});
 const F='Fenil Shah';

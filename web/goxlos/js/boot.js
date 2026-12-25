@@ -44,6 +44,14 @@
     var p = await GXAuth.start();
     window.GX_ME = { id: p.id, name: p.name, email: p.email, role: p.role, isClient: p.role === 'Client', clientId: p.client_id || null };
     GXStore.setMe(window.GX_ME);
+    if (p.role === 'Tech Member') {
+      $('#av').title = p.name + ' · ' + p.email;
+      out.style.display = '';
+      out.onclick = function () { GXAuth.signOut(); };
+      GXApp.setDB(GXStore._buildDB({ clients: [], items: [], org: [], settings: [], profiles: [] }));
+      await GXTech.startMember();
+      return;
+    }
     var D = await GXStore.load();
     GXApp.setDB(D);
     GXStore.rebase(D);

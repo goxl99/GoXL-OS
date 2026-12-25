@@ -207,6 +207,7 @@ Deno.serve(async (req) => {
 
   const me = await whoami(req);
   if (!me) return j(req, { error: "unauthorized" }, 401);
+  if (me.role === "Tech Member") return j(req, { error: "forbidden" }, 403);
   const body = await req.json().catch(() => ({}));
 
   if (route === "start" && req.method === "POST") {

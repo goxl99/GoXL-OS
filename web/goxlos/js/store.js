@@ -434,6 +434,15 @@
       var r = await sb.storage.from('client-files').createSignedUrl(path, 120);
       if (r.error) throw r.error;
       return r.data.signedUrl;
+    },
+    // saves the file instead of showing it; web pages (.html) can only be read this way
+    download: async function (path, name) {
+      if (mode === 'local' || !path) return;
+      var r = await sb.storage.from('client-files').createSignedUrl(path, 120, { download: name || true });
+      if (r.error) throw r.error;
+      var a = document.createElement('a');
+      a.href = r.data.signedUrl; a.rel = 'noopener';
+      document.body.appendChild(a); a.click(); a.remove();
     }
   };
 

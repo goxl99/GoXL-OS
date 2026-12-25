@@ -4,9 +4,16 @@
   'use strict';
   var el = function (id) { return document.getElementById(id); };
   var sb = function () { return window.GXStore && GXStore.sb; };
-  var S_ = { docs: [], replies: [], leads: null };
+  var S_ = { docs: [], replies: [], comments: [], leads: null };
   var mine = function () { return window.GX_ME && GX_ME.id; };
   var link = function (d) { return '<a href="#" data-a="tmOpen" data-v="' + esc(d.path) + '">' + esc(d.name) + '</a>'; };
+  var actions = function (d) { return '<button class="btn sm" data-a="tmDownload" data-v="' + esc(d.path + '|' + d.name) + '">Download</button> <button class="btn sm" data-a="tdReply" data-v="' + d.id + '">Reply / suggest</button> '; };
+  var thread = function (d) {
+    return S_.comments.filter(function (c) { return String(c.doc_id) === String(d.id); }).map(function (c) {
+      return '<div class="sm" style="margin-top:4px;white-space:pre-wrap"><b>' + esc(c.by_name || '') + '</b> <span class="faint">' + esc(day(c.at)) + '</span>: ' + esc(c.body) +
+        (c.by_id === mine() ? ' <button class="btn sm ghost" data-a="tdDelComment" data-v="' + c.id + '">Delete</button>' : '') + '</div>';
+    }).join('');
+  };
   var day = function (iso) { return iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : ''; };
   var redraw = async function () { await load(); render(); };
 
@@ -15,6 +22,8 @@
     var r = await sb().from('tech_doc_replies').select('*');
     S_.docs = (d.data || []).slice().sort(function (a, b) { return String(b.at || '').localeCompare(String(a.at || '')); });
     S_.replies = r.data || [];
+    var c = await sb().from('tech_doc_comments').select('*');
+    S_.comments = (c.data || []).slice().sort(function (a, b) { return String(a.at || '').localeCompare(String(b.at || '')); });
     if (window.GX_ME && GX_ME.role === 'Tech Member') { var l = await sb().rpc('tech_leads'); S_.leads = l.data || null; }
   }
   var repliesTo = function (d) { return S_.replies.filter(function (r) { return String(r.doc_id) === String(d.id); }); };
@@ -42,14 +51,29 @@
     if (await reply(id, false, c)) closeM();
   };
 
+  ACT.tdReply = function (id) {
+    modal('<h2>Reply or suggest</h2><label class="f">Your message<textarea id="td-m" rows="5" maxlength="2000"></textarea></label><div class="row"><button class="btn pri" data-a="tdSendReply" data-v="' + id + '">Send</button><button class="btn" data-a="closeM">Cancel</button></div>');
+  };
+  ACT.tdSendReply = async function (id) {
+    var text = el('td-m').value.trim(); if (!text) { toast('Write your reply first'); return; }
+    var r = await sb().from('tech_doc_comments').insert({ doc_id: Number(id), body: text });
+    if (r.error) { toast(r.error.message); return; }
+    closeM(); toast('Sent'); await redraw();
+  };
+  ACT.tdDelComment = async function (id) {
+    var r = await sb().from('tech_doc_comments').delete().eq('id', Number(id));
+    if (r.error) { toast(r.error.message); return; }
+    await redraw();
+  };
+
   /* ---------- lead side: send and follow ---------- */
   var people = function () { return (DB.users || []).filter(function (u) { return ['Tech Member', 'Project Manager'].indexOf(u.role) >= 0 && u.status !== 'Disabled' && u.id !== mine(); }); };
   var nameOf = function (id) { var u = (DB.users || []).filter(function (x) { return x.id === id; })[0]; return u ? u.name : 'Someone'; };
   function leadCard() {
     var rows = S_.docs.map(function (d) {
       var got = repliesTo(d).map(function (r) { return '<div class="sm"><b>' + esc(nameOf(r.user_id)) + '</b>: ' + (r.ok ? 'Approved' : 'Changes asked') + (r.comment ? ' · ' + esc(r.comment) : '') + '</div>'; }).join('');
-      return '<div><div class="grow"><div class="ttl">' + link(d) + '</div><div class="faint sm">To ' + esc(d.to_user ? nameOf(d.to_user) : 'the whole Tech team') + ' · ' + about(d) + '</div>' + (got || '<div class="faint sm">No reply yet</div>') + '</div>' +
-        (forMe(d) ? answer(d) + ' ' : '') + '<button class="btn sm ghost" data-a="tdRemove" data-v="' + d.id + '">Remove</button></div>';
+      return '<div style="flex-wrap:wrap"><div class="grow" style="min-width:240px"><div class="ttl">' + link(d) + '</div><div class="faint sm">To ' + esc(d.to_user ? nameOf(d.to_user) : 'the whole Tech team') + ' · ' + about(d) + '</div>' + (got || (thread(d) ? '' : '<div class="faint sm">No reply yet</div>')) + thread(d) + '</div>' +
+        actions(d) + (forMe(d) ? answer(d) + ' ' : '') + '<button class="btn sm ghost" data-a="tdRemove" data-v="' + d.id + '">Remove</button></div>';
     }).join('');
     return '<div class="card" style="margin-bottom:14px"><h3>Documents for review <span class="sp"></span><button class="btn sm pri" data-a="tdNew">+ Upload for review</button></h3><div class="list">' + (rows || '<div class="empty">Nothing sent yet.</div>') + '</div></div>';
   }
@@ -81,7 +105,7 @@
   /* ---------- member side ---------- */
   function reviewTab() {
     var rows = S_.docs.filter(forMe).map(function (d) {
-      return '<div><div class="grow"><div class="ttl">' + link(d) + '</div><div class="faint sm">' + about(d) + '</div></div>' + answer(d) + '</div>';
+      return '<div style="flex-wrap:wrap"><div class="grow" style="min-width:240px"><div class="ttl">' + link(d) + '</div><div class="faint sm">' + about(d) + '</div>' + thread(d) + '</div>' + actions(d) + answer(d) + '</div>';
     }).join('');
     return hd('To review', 'Documents sent to you for review.') + '<div class="card"><div class="list">' + (rows || '<div class="empty">Nothing to review.</div>') + '</div></div>';
   }

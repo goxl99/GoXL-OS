@@ -17,7 +17,7 @@
   var iso = function (d) { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d); };
   var spill = function (s) { return pill(STATUS[s] || s, s === 'done' ? 'g' : s === 'progress' ? 'a' : s === 'blocked' ? 'r' : ''); };
   var fpill = function (s) { return pill(FSTATUS[s] || s, s === 'approved' ? 'g' : s === 'changes' ? 'r' : s === 'review' ? 'a' : ''); };
-  var fileLink = function (path, name) { return '<a href="#" data-a="tmOpen" data-v="' + esc(path) + '">' + esc(name) + '</a>'; };
+  var fileLink = function (path, name) { return '<a href="#" data-a="tmOpen" data-v="' + esc(path) + '">' + esc(name) + '</a> <button class="btn sm ghost" data-a="tmDownload" data-v="' + esc(path + '|' + name) + '">Download</button>'; };
   var card = function (title, body) { return '<div class="card tw" style="margin-bottom:14px"><h3>' + title + '</h3>' + body + '</div>'; };
   var table = function (head, rows, empty) {
     return '<table><thead><tr>' + head.map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr></thead><tbody>' +
@@ -32,6 +32,12 @@
 
   ACT.tmOpen = async function (path) {
     try { var u = await GXFiles.url(path); if (u) window.open(u, '_blank', 'noopener'); }
+    catch (e) { toast('You do not have access to that file'); }
+  };
+
+  ACT.tmDownload = async function (v) {
+    var i = v.indexOf('|');
+    try { await GXFiles.download(v.slice(0, i), v.slice(i + 1)); }
     catch (e) { toast('You do not have access to that file'); }
   };
 

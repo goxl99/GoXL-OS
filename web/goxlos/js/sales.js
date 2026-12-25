@@ -352,6 +352,7 @@
     var srcs = SOURCES.indexOf(src) < 0 ? SOURCES.concat([src]) : SOURCES;
     var o = function (arr, cur) { return arr.map(function (x) { return '<option' + (x === cur ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join(''); };
     return '<label class="f">Company<input id="lc" value="' + esc(l ? l.company : '') + '"></label>' +
+      '<label class="f">Business<select id="lbiz">' + o(['GoXL Consulting', 'GoXL Tech'], l ? (l.biz || 'GoXL Consulting') : (S.crmBiz || 'GoXL Consulting')) + '</select></label>' +
       '<div class="grid g2"><label class="f">City<input id="lci" value="' + esc(l ? l.city : '') + '"></label><label class="f">Founder<input id="lf" value="' + esc(l ? l.founder : '') + '"></label>' +
       '<label class="f">Source<select id="lsrc">' + o(srcs, src) + '</select></label><label class="f">Owner<select id="lown">' + o(owners, (l && l.owner) || ME_NAME()) + '</select></label>' +
       '<label class="f">Next follow-up<input id="lnx" type="date" value="' + esc(l ? l.next || '' : plusDays(3)) + '"></label>' +
@@ -362,7 +363,7 @@
     var company = val('lc').trim(), nx = val('lnx');
     if (!company) { toast('Enter the company name'); return null; }
     if (nx && !validISO(nx)) { toast('Enter a valid follow-up date'); return null; }
-    return { company: company, city: val('lci').trim(), founder: val('lf').trim(), src: val('lsrc') || 'Manual', owner: val('lown') || ME_NAME(), next: nx, notes: val('ln2') };
+    return { company: company, biz: val('lbiz') || 'GoXL Consulting', city: val('lci').trim(), founder: val('lf').trim(), src: val('lsrc') || 'Manual', owner: val('lown') || ME_NAME(), next: nx, notes: val('ln2') };
   }
 
   ACT.newLead = function () {
@@ -372,7 +373,7 @@
   ACT.saveLead = function () {
     if (denied('crm')) return;
     var d = readLead(); if (!d) return;
-    DB.leads.unshift({ id: freshId('L-', DB.leads), company: d.company, city: d.city, founder: d.founder, stage: 'New lead', src: d.src, owner: d.owner, next: d.next, notes: d.notes });
+    DB.leads.unshift({ id: freshId('L-', DB.leads), company: d.company, biz: d.biz, city: d.city, founder: d.founder, stage: 'New lead', src: d.src, owner: d.owner, next: d.next, notes: d.notes });
     save(); closeM(); render(); toast('Lead added');
   };
   ACT.openLead = function (id) {
@@ -396,7 +397,7 @@
     if (denied('crm')) return;
     var l = DB.leads.filter(function (x) { return x.id === id; })[0]; if (!l) { toast('That lead no longer exists'); closeM(); render(); return; }
     var d = readLead(); if (!d) return;
-    l.company = d.company; l.city = d.city; l.founder = d.founder; l.src = d.src; l.owner = d.owner; l.next = d.next; l.notes = d.notes;
+    l.company = d.company; l.biz = d.biz; l.city = d.city; l.founder = d.founder; l.src = d.src; l.owner = d.owner; l.next = d.next; l.notes = d.notes;
     if (val('ls')) l.stage = val('ls');
     save(); closeM(); render(); toast('Lead updated');
   };

@@ -727,5 +727,33 @@ delete from profiles where id=:'G';
 delete from calendar_bookings; delete from profiles where id=:'F';
 commit;
 
+-- ---------- tech documents for review and view-only tech leads ----------
+begin;
+insert into profiles(id,email,name,role,status) values (:'F','m1@t.in','Mem One','Tech Member','Active'), (:'G','m2@t.in','Mem Two','Tech Member','Active');
+insert into org_items(kind,key,data) values ('lead','LT1','{"company":"Robo Works","biz":"GoXL Tech","stage":"New lead"}'), ('lead','LC1','{"company":"Consult Co"}');
+select t.login(:'D');
+insert into tech_docs(path,name) values ('_tech/review/all.pdf','All.pdf');
+insert into tech_docs(path,name,to_user) values ('_tech/review/one.pdf','One.pdf',:'F');
+select id as one from tech_docs where name='One.pdf' \gset
+select t.logout();
+select t.login(:'G');
+select t.check(t.n($$select 1 from tech_docs$$)=1, 'member sees only team documents and their own');
+select t.check(t.denied($$insert into tech_docs(path,name) values ('_tech/review/x.pdf','x')$$), 'member cannot send a document for review');
+select t.check(t.denied(format('select public.tech_doc_reply(%s, true)', :one)), 'cannot answer a document sent to someone else');
+select t.check(tech_leads() is null, 'no leads without a grant');
+select t.check(t.n($$select 1 from org_items$$)=0, 'member still cannot read company records');
+select t.logout();
+select t.login(:'F');
+select tech_doc_reply(id, false, 'fix page 2') from tech_docs where name='One.pdf';
+select tech_doc_reply(id, true) from tech_docs where name='One.pdf';
+select t.check((select ok from tech_doc_replies) and t.n($$select 1 from tech_doc_replies$$)=1, 'recipient answers, and can change the answer');
+select t.logout();
+insert into tech_grants(user_id,type,label) values (:'F','leads','GoXL Tech leads');
+select t.login(:'F');
+select t.check(jsonb_array_length(tech_leads())=1 and tech_leads()->0->>'company'='Robo Works', 'granted member views only Tech leads');
+select t.logout();
+delete from tech_docs; delete from org_items where key in ('LT1','LC1'); delete from profiles where id in (:'F',:'G');
+commit;
+
 select ok, name from t.results where not ok;
 select format('%s checks, %s failed', count(*), count(*) filter (where not ok)) as summary from t.results;

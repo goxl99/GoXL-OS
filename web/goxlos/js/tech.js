@@ -70,6 +70,7 @@
     var h = await sb().rpc('tech_my_hours');
     M.hours = (h && h.data) || 0;
     if (window.GXEvents) await GXEvents.load().catch(function () {});   // the rest of the workspace still works without events
+    if (window.GXShare) await GXShare.load().catch(function () {});
   }
   async function reload() { await loadHome(); if (M.tab === 'dash') await loadDash(); drawMember(); }
 
@@ -101,6 +102,8 @@
     var h = M.home;
     if (window.GXTeam && GXTeam.has(M.tab)) return GXTeam.body(M.tab);
     if (M.tab === 'dash') return hd('Dashboard', 'GoXL Tech') + dashHTML();
+    if (M.tab === 'review') return GXShare.reviewTab();
+    if (M.tab === 'leads') return GXShare.leadsTab();
     if (M.tab === 'overview') return GXEvents.overview(M.home, M.hours);
     if (M.tab === 'calendar') return GXEvents.calendar(M.home);
     if (M.tab === 'waiting') {
@@ -129,7 +132,7 @@
 
   function drawMember() {
     if (!M.home) return;
-    var tabs = TABS.concat(M.home.dash ? [['dash', 'Dashboard']] : []);
+    var tabs = TABS.concat(GXShare.tabs(), M.home.dash ? [['dash', 'Dashboard']] : []);
     var item = function (t) { return '<button class="ni ' + (M.tab === t[0] ? 'on' : '') + '" data-a="tmTab" data-v="' + t[0] + '" title="' + t[1] + '"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/></svg><span class="t">' + t[1] + '</span></button>'; };
     el('nav').innerHTML = '<div class="nsec">GOXL TECH</div>' + tabs.map(item).join('') +
       '<div class="nsec">TECH HUB</div>' + GXTeam.tech().map(item).join('') +
@@ -186,6 +189,7 @@
     L.grants = g.data || []; L.files = f.data || [];
     L.canDash = isAdmin() || L.grants.some(function (x) { return x.user_id === GX_ME.id && x.type === 'dash'; });
     if (L.canDash) await loadDash();
+    if (isLead()) await GXShare.load().catch(function () {});
     L.loaded = true;
   }
   async function refreshLead() { await loadLead(); render(); }
@@ -211,6 +215,7 @@
     var has = {}; box.grants.forEach(function (g) { has[g.type + '|' + g.ref] = true; });
     var docs = box.grants.filter(function (g) { return g.type === 'doc'; });
     return '<h4 style="margin:10px 0 4px">Extra access</h4>' + tick('dash||Tech dashboard', 'Tech dashboard (hours and activity of the Tech team)', has['dash|']) +
+      tick('leads||GoXL Tech leads', 'View GoXL Tech leads (view only)', has['leads|']) +
       techProjects().map(function (p) { return tick('project|' + p.id + '|' + p.name, 'Show project: ' + p.name, has['project|' + p.id]); }).join('') +
       docs.map(function (g) { return tick(gkey(g), 'Document: ' + g.label, true); }).join('') +
       '<p class="faint sm">Share a new document from the GoXL Tech page.</p>';
@@ -252,6 +257,7 @@
     var out = hd('GoXL Tech', 'Projects, tasks, reviews, access and time.', isLead() ? '<button class="btn" data-a="tmNewProject">+ Project</button> <button class="btn pri" data-a="tmTask" data-v="">+ Task</button>' : '');
     if (L.canDash) out += dashHTML(DB.users.filter(function (u) { return u.role !== 'Client'; }));
     if (!isLead()) return out;
+    out += GXShare.leadCard();
     var stuck = techTasks().filter(function (t) { return t.status === 'blocked'; });
     if (stuck.length) out += card('Blocked now', table(['Task', 'Who', 'Why'], stuck.map(function (t) {
       return '<tr class="click" data-a="tmTask" data-v="' + t.id + '"><td><b>' + esc(t.title) + '</b></td><td>' + esc(t.who || 'Unassigned') + '</td><td>' + esc(t.blockedReason || '') + '</td></tr>';
@@ -272,7 +278,7 @@
     if (isAdmin()) {
       var people = DB.users.filter(function (u) { return u.role !== 'Client' && u.role !== 'Super Admin' && u.status !== 'Disabled'; });
       out += card('Access given', table(['Person', 'What', ''], L.grants.map(function (g) {
-        var what = g.type === 'dash' ? 'Tech dashboard' : (g.type === 'project' ? 'Project: ' : 'Document: ') + (g.label || g.ref);
+        var what = g.type === 'dash' ? 'Tech dashboard' : g.type === 'leads' ? 'View GoXL Tech leads' : (g.type === 'project' ? 'Project: ' : 'Document: ') + (g.label || g.ref);
         return '<tr><td>' + esc(userName(g.user_id)) + '</td><td>' + esc(what) + '</td><td><button class="btn sm ghost" data-a="tmRevoke" data-v="' + esc(g.user_id + '|' + g.type + '|' + g.ref) + '">Remove</button></td></tr>';
       }), 'No extra access given.') + '<div style="margin-top:10px"><button class="btn sm pri" data-a="tmGrant">+ Give access</button></div>' +
         (members().length ? '' : '<p class="faint sm">No Tech Member logins yet. Change a person\'s role in Users &amp; access.</p>') + (people.length ? '' : ''));
@@ -331,7 +337,7 @@
 
   ACT.tmGrant = function () {
     var people = DB.users.filter(function (u) { return u.role !== 'Client' && u.role !== 'Super Admin' && u.status !== 'Disabled'; });
-    var what = ['<option value="dash||Tech dashboard">Tech dashboard</option>']
+    var what = ['<option value="dash||Tech dashboard">Tech dashboard</option>', '<option value="leads||GoXL Tech leads">View GoXL Tech leads (Tech Members)</option>']
       .concat(techProjects().map(function (p) { return '<option value="project|' + esc(p.id) + '|' + esc(p.name) + '">Project: ' + esc(p.name) + '</option>'; }))
       .concat(shareable().map(function (f) { return '<option value="doc|' + esc(f.path) + '|' + esc(f.name) + '">Document: ' + esc(f.name) + '</option>'; }));
     modal('<h2>Give access</h2><label class="f">Person<select id="tm-gu">' + people.map(function (u) { return '<option value="' + u.id + '">' + esc(u.name) + ' · ' + esc(u.role) + '</option>'; }).join('') +

@@ -29,7 +29,7 @@ soon = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
 books = [{'id': 1, 'title': 'Team demo', 'date': soon, 'time': '11:00', 'type': 'Event', 'space': 'tech', 'notes': '', 'by_id': 'u-admin', 'by_name': 'Viraj Desai'},
          {'id': 2, 'title': 'Client day', 'date': soon, 'time': '', 'type': 'Important date', 'space': 'company', 'notes': '', 'by_id': 'u-admin', 'by_name': 'Viraj Desai'}]
 # the fake database has no row rules, so the member run is seeded with Tech events only
-seed = {'calendar_bookings': books[:1], 'clients': [], 'client_items': [], 'org_items': [], 'settings': [], 'profiles': profiles}
+seed = {'tech_docs': [{'id': 1, 'path': '_tech/review/spec.pdf', 'name': 'Spec.pdf', 'note': '', 'to_user': None, 'by_id': 'u-admin', 'by_name': 'Viraj Desai', 'at': '2026-12-25T10:00:00Z'}], 'calendar_bookings': books[:1], 'clients': [], 'client_items': [], 'org_items': [], 'settings': [], 'profiles': profiles}
 users = {'admin@goxl.in': {'id': 'u-admin', 'password': 'correct-horse-9'}, 'tech@goxl.in': {'id': 'u-tech', 'password': 'correct-horse-9'}}
 fails = []
 def check(name, cond, detail=''):
@@ -50,7 +50,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
     pg, errs = run(b, 'tech@goxl.in', 'u-tech')
     nav = pg.locator('#nav .ni').all_inner_texts()
-    check('member sees only their Tech screens and Growth Ladder', [n.strip() for n in nav] == ['Overview', 'My tasks', 'Waiting on me', 'Calendar', 'My projects', 'My documents', 'Project Lab', 'Tech Chat', 'Tech Ideas', 'Tech Learning', 'Growth Ladder'], nav)
+    check('member sees only their Tech screens and Growth Ladder', [n.strip() for n in nav] == ['Overview', 'My tasks', 'Waiting on me', 'Calendar', 'My projects', 'My documents', 'To review (1)', 'Project Lab', 'Tech Chat', 'Tech Ideas', 'Tech Learning', 'Growth Ladder'], nav)
     check('member has no portal, search AI or quick create buttons', not any(pg.locator(s).is_visible() for s in ('#bPortal', '#bAi', '#bQc', '#bBell')))
     o = pg.inner_text('#main')
     check('member lands on an overview of their own work', all(x in o for x in ('Open tasks', 'Today', 'Coming up', 'What is blocking me', 'Who is waiting on me', 'Upcoming Tech events', 'Build the bot', 'Team demo', 'Holding up')), o)
@@ -65,6 +65,10 @@ with sync_playwright() as p:
     pg.click('button[data-a=evNew]'); pg.fill('#ev-t', 'One to one'); pg.fill('#ev-h', '16:00'); pg.check('#ev-v'); pg.click('button[data-a=evSave]'); time.sleep(0.8)
     asked = pg.evaluate("window.__fake.tables.calendar_bookings.find(b=>b.title==='One to one')")
     check('member asks for a meeting with Viraj', asked and asked['with_founder'] is True and asked['type'] == 'Meeting', asked)
+    pg.click('#nav button[data-v=review]'); time.sleep(0.4)
+    check('member sees a document sent for review', 'Spec.pdf' in pg.inner_text('#main'))
+    pg.click('button[data-a=tdApprove]'); time.sleep(0.6)
+    check('member can approve it', any(c.get('rpc') == 'tech_doc_reply' for c in pg.evaluate('window.__fake.calls')))
     pg.click('#nav button[data-v=overview]'); time.sleep(0.4)
     pg.click('button[data-a=evOpen] >> nth=0')
     with pg.expect_download() as dl:
@@ -139,6 +143,22 @@ with sync_playwright() as p:
     pg.click('button[data-a=evAnswer] >> nth=0'); time.sleep(0.8)
     check('founder accepts it', pg.evaluate("window.__fake.tables.calendar_bookings.find(b=>b.id===3).status") == 'accepted')
     pg.click('button[data-a=evTag][data-v=""]')
+    pg.click('#nav .ni[data-v=tech]'); time.sleep(1.2)
+    pg.click('button[data-a=tdNew]')
+    pg.set_input_files('#td-f', files=[{'name': 'Plan.pdf', 'mimeType': 'application/pdf', 'buffer': b'%PDF-1.4'}])
+    pg.click('button[data-a=tdSend]'); time.sleep(1)
+    check('lead uploads a document for review', 'Plan.pdf' in pg.inner_text('#main') and any(str(c.get('upload', '')).startswith('_tech/review/') for c in pg.evaluate('window.__fake.calls')))
+    pg.screenshot(path='/tmp/tech_docs.png')
+    pg.click('#nav .ni[data-v=crm]'); time.sleep(0.8)
+    pg.click('button[data-a=crmBiz][data-v="GoXL Tech"]'); time.sleep(0.3)
+    pg.click('button[data-a=newLead]'); check('new lead on the Tech tab starts as GoXL Tech', pg.input_value('#lbiz') == 'GoXL Tech')
+    pg.fill('#lc', 'Robo Works'); pg.click('button[data-a=saveLead]'); time.sleep(0.5)
+    check('Tech tab shows the Tech lead', 'Robo Works' in pg.inner_text('#main'))
+    pg.screenshot(path='/tmp/crm_tech.png')
+    pg.click('button[data-a=crmBiz][data-v="GoXL Consulting"]'); time.sleep(0.3)
+    check('Consulting tab hides it', 'Robo Works' not in pg.inner_text('#main'))
+    pg.click('button[data-a=crmBiz][data-v=""]'); time.sleep(0.3)
+    check('All tab shows it', 'Robo Works' in pg.inner_text('#main'))
     pg.click('#nav .ni[data-v=tech]'); time.sleep(0.8)
     pg.click('button[data-a=tmNewProject]'); pg.fill('#tm-pn', 'Bot project'); pg.fill('#tm-pc', 'GXL-C-0009'); pg.click('button[data-a=tmSaveProject]'); time.sleep(0.4)
     def add_task(title, dep=None):

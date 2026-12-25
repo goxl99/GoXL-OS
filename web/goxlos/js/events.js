@@ -87,7 +87,8 @@
   S.ctag = S.ctag || '';
   var items = calEvents;
   calEvents = function () {
-    var out = items().map(function (e) { e.tag = 'company'; return e; });
+    var techLead = {}; (DB.leads || []).forEach(function (l) { if (l.biz === 'GoXL Tech') techLead["ACT.openLead('" + l.id + "')"] = 1; });
+    var out = items().map(function (e) { e.tag = techLead[e.a] ? 'tech' : 'company'; return e; });
     list.forEach(function (b) { out.push({ d: D0(b.date), t: label(b), k: b.space === 'tech' ? 'tech' : 'event', x: b.type + (b.by_name ? ' · booked by ' + b.by_name : ''), a: "ACT.evOpen('" + b.id + "')", tag: b.space }); });
     if (lead()) {
       var projects = {}; (DB.tprojects || []).forEach(function (p) { if (p.biz === 'GoXL Tech') projects[p.id] = p.name; });

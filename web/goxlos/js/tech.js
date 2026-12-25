@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   var LEADS = ['Super Admin', 'Founder / Director', 'Project Manager'];
-  var STATUS = { todo: 'To do', progress: 'In progress', done: 'Done' };
+  var STATUS = { todo: 'To do', progress: 'In progress', blocked: 'Blocked', done: 'Done' };
   var FSTATUS = { uploaded: 'Uploaded', review: 'Waiting for review', approved: 'Approved', changes: 'Changes asked' };
   var el = function (id) { return document.getElementById(id); };
   var sb = function () { return window.GXStore && GXStore.sb; };
@@ -15,7 +15,7 @@
   var isAdmin = function () { return myRole() === 'Super Admin'; };
   var fd3 = function (iso) { return iso ? new Date(iso + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : 'No date'; };
   var iso = function (d) { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d); };
-  var spill = function (s) { return pill(STATUS[s] || s, s === 'done' ? 'g' : s === 'progress' ? 'a' : ''); };
+  var spill = function (s) { return pill(STATUS[s] || s, s === 'done' ? 'g' : s === 'progress' ? 'a' : s === 'blocked' ? 'r' : ''); };
   var fpill = function (s) { return pill(FSTATUS[s] || s, s === 'approved' ? 'g' : s === 'changes' ? 'r' : s === 'review' ? 'a' : ''); };
   var fileLink = function (path, name) { return '<a href="#" data-a="tmOpen" data-v="' + esc(path) + '">' + esc(name) + '</a>'; };
   var card = function (title, body) { return '<div class="card tw" style="margin-bottom:14px"><h3>' + title + '</h3>' + body + '</div>'; };
@@ -80,9 +80,11 @@
     return '<div class="card" style="margin-bottom:12px" data-task="' + t.id + '"><h3>' + esc(t.title) + ' <span class="sp"></span>' + spill(t.status) + '</h3>' +
       '<div class="faint sm">' + (p ? esc(p.name) + (p.code ? ' · ' + esc(p.code) : '') + ' · ' : '') + 'Due ' + esc(fd3(t.due)) + ' · ' + esc(t.pri || 'Medium') + '</div>' +
       (t.notes ? '<p class="sm">' + esc(t.notes) + '</p>' : '') +
+      (t.status === 'blocked' ? '<p class="sm tm-blocked"><b>Blocked:</b> ' + esc(t.reason || '') + '</p>' : '') +
       (t.deps.length ? '<div class="sm" style="margin:8px 0"><b>This depends on</b><br>' + others(t.deps) + '</div>' : '') +
       (files.length ? '<div class="sm" style="margin:8px 0">' + files.map(fileRow).join('') + '</div>' : '') +
       '<div class="row" style="margin-top:10px;flex-wrap:wrap">' + btn('todo', 'To do') + btn('progress', 'In progress') + btn('done', 'Mark done') +
+      (t.status === 'done' ? '' : '<button class="btn sm" data-a="tmBlock" data-v="' + t.id + '">' + (t.status === 'blocked' ? 'Change reason' : 'I\'m blocked') + '</button> ') +
       (t.status === 'done' ? '' : '<button class="btn sm ' + (running ? 'pri' : '') + '" data-a="tmTimer" data-v="' + (running ? '' : t.id) + '">' + (running ? 'Stop timer' : 'Start timer') + '</button>') +
       '<label class="btn sm">Upload document<input type="file" class="tm-up" data-task="' + t.id + '" hidden></label></div></div>';
   }
@@ -123,16 +125,23 @@
   function drawMember() {
     if (!M.home) return;
     var tabs = TABS.concat(M.home.dash ? [['dash', 'Dashboard']] : []);
-    el('nav').innerHTML = '<div class="nsec">GOXL TECH</div>' + tabs.map(function (t) {
-      return '<button class="ni ' + (M.tab === t[0] ? 'on' : '') + '" data-a="tmTab" data-v="' + t[0] + '" title="' + t[1] + '"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/></svg><span class="t">' + t[1] + '</span></button>';
-    }).join('') + '<div class="nsec">TEAM SPACE</div>' + GXTeam.pages.map(function (t) {
-      return '<button class="ni ' + (M.tab === t[0] ? 'on' : '') + '" data-a="tmTab" data-v="' + t[0] + '" title="' + t[1] + '"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/></svg><span class="t">' + t[1] + '</span></button>';
-    }).join('');
+    var item = function (t) { return '<button class="ni ' + (M.tab === t[0] ? 'on' : '') + '" data-a="tmTab" data-v="' + t[0] + '" title="' + t[1] + '"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/></svg><span class="t">' + t[1] + '</span></button>'; };
+    el('nav').innerHTML = '<div class="nsec">GOXL TECH</div>' + tabs.map(item).join('') +
+      '<div class="nsec">TECH HUB</div>' + GXTeam.tech().map(item).join('') +
+      '<div class="nsec">GROWTH</div>' + GXTeam.company().map(item).join('');
+    GXTeam.badges();
     el('main').innerHTML = memberBody();
   }
 
   ACT.tmTab = async function (v) { M.tab = v; if (window.GXTeam && GXTeam.has(v)) GXTeam.show(v); document.body.classList.remove('nav'); if (v === 'dash' && !D.data) { try { await loadDash(); } catch (e) { return; } } drawMember(); window.scrollTo(0, 0); };
   ACT.tmStatus = async function (v) { var p = v.split('|'); await call('tech_set_status', { p_task: p[0], p_status: p[1] }); await reload(); };
+  ACT.tmBlock = function (id) {
+    modal('<h2>What is blocking you?</h2><label class="f">Reason<textarea id="tm-br" rows="3" maxlength="500"></textarea></label><div class="row"><button class="btn pri" data-a="tmSaveBlock" data-v="' + id + '">Mark as blocked</button><button class="btn" data-a="closeM">Cancel</button></div>');
+  };
+  ACT.tmSaveBlock = async function (id) {
+    var why = el('tm-br').value.trim(); if (!why) { toast('Say what is blocking you'); return; }
+    await call('tech_set_status', { p_task: id, p_status: 'blocked', p_reason: why }); closeM(); await reload();
+  };
   ACT.tmTimer = async function (v) { await call('tech_timer', { p_task: v || null }); await reload(); };
   ACT.tmReview = async function (v) { await call('tech_send_review', { p_file: v }); toast('Sent for review'); await reload(); };
   ACT.tmNote = async function () { await call('attendance_save', { p_note: el('tm-note').value }); toast('Saved'); await reload(); };
@@ -153,6 +162,7 @@
     document.body.classList.add('techuser');
     GXStore.save = function () {};                       // nothing in the main app may write for this login
     render = drawMember;
+    if (el('av') && window.GX_ME) el('av').textContent = String(GX_ME.name || '').split(/\s+/).map(function (w) { return w.charAt(0); }).join('').slice(0, 2).toUpperCase();
     await loadHome();
     drawMember();
     setInterval(function () {
@@ -193,6 +203,10 @@
     var out = hd('GoXL Tech', 'Projects, tasks, reviews, access and time.', isLead() ? '<button class="btn" data-a="tmNewProject">+ Project</button> <button class="btn pri" data-a="tmTask" data-v="">+ Task</button>' : '');
     if (L.canDash) out += dashHTML(DB.users.filter(function (u) { return u.role !== 'Client'; }));
     if (!isLead()) return out;
+    var stuck = techTasks().filter(function (t) { return t.status === 'blocked'; });
+    if (stuck.length) out += card('Blocked now', table(['Task', 'Who', 'Why'], stuck.map(function (t) {
+      return '<tr class="click" data-a="tmTask" data-v="' + t.id + '"><td><b>' + esc(t.title) + '</b></td><td>' + esc(t.who || 'Unassigned') + '</td><td>' + esc(t.blockedReason || '') + '</td></tr>';
+    }), ''));
     var ps = techProjects(), ts = techTasks(), title = {};
     (DB.ttasks || []).forEach(function (t) { title[t.id] = t.title; });
     out += card('Projects', table(['Project', 'Client code', 'Open tasks'], ps.map(function (p) {
@@ -242,7 +256,7 @@
     modal('<h2>' + (t.id ? 'Edit task' : 'New task') + '</h2><label class="f">Title<input id="tm-tt" value="' + esc(t.title || '') + '"></label><div class="grid g2"><label class="f">Project<select id="tm-tp">' +
       ps.map(function (p) { return opt(p.id, p.name, p.id === t.projectId); }).join('') + '</select></label><label class="f">Assigned to<select id="tm-tw">' + opt('', 'Unassigned', !t.who) +
       GXTeamTasks.people().map(function (n) { return opt(n, n, n === t.who); }).join('') + '</select></label><label class="f">Due<input type="date" id="tm-td" value="' + esc(t.due || '') + '"></label><label class="f">Status<select id="tm-ts">' +
-      Object.keys(STATUS).map(function (s) { return opt(s, STATUS[s], s === (t.status || 'todo')); }).join('') + '</select></label></div><label class="f">Notes<textarea id="tm-tn" rows="3">' + esc(t.notes || '') + '</textarea></label><label class="f">Depends on<select id="tm-dp" multiple size="5">' +
+      Object.keys(STATUS).map(function (s) { return opt(s, STATUS[s], s === (t.status || 'todo')); }).join('') + '</select></label></div><label class="f">If blocked, why<input id="tm-tb" maxlength="500" value="' + esc(t.blockedReason || '') + '"></label><label class="f">Notes<textarea id="tm-tn" rows="3">' + esc(t.notes || '') + '</textarea></label><label class="f">Depends on<select id="tm-dp" multiple size="5">' +
       techTasks().filter(function (x) { return x.id !== t.id; }).map(function (x) { return opt(x.id, x.title + ' · ' + (x.who || 'Unassigned'), (t.deps || []).indexOf(x.id) >= 0); }).join('') +
       '</select></label><div class="row"><button class="btn pri" data-a="tmSaveTask" data-v="' + (t.id || '') + '">Save</button><button class="btn" data-a="closeM">Cancel</button></div>');
   };
@@ -256,6 +270,7 @@
     if (status !== t.status) { if (status === 'done') { t.doneOn = TODAY_ISO; t.doneBy = GX_ME.name; t.doneAt = new Date().toISOString(); } else { delete t.doneOn; delete t.doneBy; delete t.doneAt; } }
     t.title = title; t.projectId = el('tm-tp').value; t.project = (techProjects().filter(function (p) { return p.id === t.projectId; })[0] || {}).name;
     t.who = el('tm-tw').value; t.due = el('tm-td').value; t.status = status; t.notes = el('tm-tn').value.trim(); t.deps = deps;
+    var why = el('tm-tb').value.trim(); if (status === 'blocked' && why) t.blockedReason = why; else delete t.blockedReason;
     save(); closeM(); render(); toast('Task saved');
   };
 
@@ -306,5 +321,5 @@
     }
   };
 
-  window.GXTech = { startMember: startMember, visible: visible, tab: function () { return M.tab; } };
+  window.GXTech = { startMember: startMember, reload: reload, visible: visible, tab: function () { return M.tab; } };
 })();

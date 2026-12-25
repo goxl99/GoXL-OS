@@ -4,7 +4,7 @@
  * Loaded after app.js (uses S, DB, ACT, PG, esc, hd, pill, toast, modal, closeM, save, render, can, effAs, TODAY_ISO). */
 (function () {
   'use strict';
-  var COLS = [['todo', 'To do'], ['progress', 'In progress'], ['done', 'Done']];
+  var COLS = [['todo', 'To do'], ['progress', 'In progress'], ['blocked', 'Blocked'], ['done', 'Done']];
   var PRI = ['High', 'Medium', 'Low'];
   var F = { who: 'all', q: '', showDone: false };
 
@@ -75,13 +75,14 @@
     var who = t.who ? esc(t.who) : '<span class="faint">Unassigned</span>';
     var act = '';
     if (ed) {
-      if (t.status === 'todo') act = '<button class="btn sm" data-a="ttMove" data-v="' + t.id + '|progress">Start</button> ';
+      if (t.status === 'todo' || t.status === 'blocked') act = '<button class="btn sm" data-a="ttMove" data-v="' + t.id + '|progress">Start</button> ';
       if (t.status !== 'done') act += '<button class="btn sm acc" data-a="ttMove" data-v="' + t.id + '|done">Mark done</button>';
       else act = '<button class="btn sm" data-a="ttMove" data-v="' + t.id + '|todo">Reopen</button>';
     }
     return '<div class="tt-card' + (t.status === 'done' ? ' tt-done' : '') + '" data-tt="' + t.id + '">' +
       '<div class="tt-t"><a href="#" data-a="ttOpen" data-v="' + t.id + '">' + esc(t.title) + '</a>' + (t.project ? ' <span class="faint sm">' + esc(t.project) + '</span>' : '') + (REP[t.rep] ? ' <span class="faint sm" title="Repeats">↻ ' + REP[t.rep] + '</span>' : '') + '</div>' +
       ((t.files && t.files.length) ? '<div class="faint sm" style="margin-top:4px">📎 ' + t.files.length + ' document' + (t.files.length > 1 ? 's' : '') + '</div>' : '') +
+      (t.status === 'blocked' && t.blockedReason ? '<div class="tt-n"><b>Blocked:</b> ' + esc(t.blockedReason) + '</div>' : '') +
       (t.notes ? '<div class="tt-n">' + esc(t.notes.length > 110 ? t.notes.slice(0, 110) + '…' : t.notes) + '</div>' : '') +
       '<div class="tt-m"><span class="pd ' + (t.pri || 'Medium') + '"></span><span>' + who + '</span><span class="sp"></span>' +
       (t.status === 'done' ? '<span class="faint">Done ' + esc(t.doneOn ? fdue(t.doneOn) : '') + '</span>' : '<span class="' + (isOver(t) ? 'od' : 'faint') + '">' + esc(fdue(t.due)) + (isOver(t) ? ' · overdue' : '') + '</span>') + '</div>' +
@@ -137,6 +138,7 @@
     if (!canEdit()) { toast('You can view these tasks but not change them'); return; }
     var p = v.split('|'), t = find(p[0]); if (!t) return;
     t.status = p[1];
+    if (p[1] !== 'blocked') delete t.blockedReason;
     // start and end times, shown in Team Hub > Team today
     var now = new Date().toISOString();
     if (p[1] === 'progress') t.startedAt = t.startedAt || now;

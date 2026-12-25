@@ -47,7 +47,7 @@ with sync_playwright() as p:
     check('Tasks page has the Client tasks / Team tasks / Team Hub switch', pg.locator('.tt-mode button').count() == 3)
     check('switch shows how many team tasks are open', '(1)' in pg.inner_text('.tt-mode'))
     pg.click('.tt-mode button:has-text("Team tasks")'); wait(pg, "document.querySelector('.ph h1').innerText==='Team tasks'")
-    check('Team board shows three columns', pg.locator('.tt-kb .col').count() == 3)
+    check('Team board shows four columns', pg.locator('.tt-kb .col').count() == 4)
     check('existing team task appears in To do and is overdue', 'overdue' in card(pg, 'Renew domain').inner_text())
     # add + assign
     pg.click('button:has-text("+ New team task")'); wait(pg, "document.querySelector('#tt-title')")

@@ -10,9 +10,11 @@ FAKE += r"""
 ;(function(){ const c = window.supabase.createClient(); const rpc = c.rpc;
   const home = { tasks: [{ id: 'TA', title: 'Build the bot', notes: '', status: 'todo', due: '2030-01-05', pri: 'High', projectId: 'TP-T', deps: [{ title: 'Design flows', status: 'todo', due: '2030-01-02', who: 'Pranjal S' }], blocks: [{ title: 'Launch bot', status: 'todo', due: '2030-01-09', who: 'Pranjal S' }] }],
     projects: [{ id: 'TP-T', name: 'Bot project', code: 'GXL-C-0009' }], files: [{ id: 'f1', task_id: 'TA', path: '_tech/u-tech/x/spec.pdf', name: 'spec.pdf', status: 'uploaded', comment: '' }], shared: [], running: null, dash: false };
-  c.rpc = async (n, a) => { if (!n.startsWith('tech_')) return rpc(n, a); window.__fake.calls.push({ rpc: n, args: a });
+  c.functions.invoke = async (n, o) => { window.__fake.calls.push({ fn: n, body: o.body }); return { data: { project_id: 'TP-L', tasks: [{ title: 'Set up AWS', who: 'Ayush K', due: '2030-01-03' }] }, error: null }; };
+  c.rpc = async (n, a) => { if (n === 'team_people') return { data: [{ id: 'u-admin', name: 'Viraj Desai' }, { id: 'u-tech', name: 'Ayush K' }], error: null };
+    if (!n.startsWith('tech_')) return rpc(n, a); window.__fake.calls.push({ rpc: n, args: a });
     if (n === 'tech_home') return { data: JSON.parse(JSON.stringify(home)), error: null };
-    if (n === 'tech_set_status') home.tasks[0].status = a.p_status;
+    if (n === 'tech_set_status') { home.tasks[0].status = a.p_status; home.tasks[0].reason = a.p_reason || null; }
     if (n === 'tech_timer') home.running = a.p_task;
     if (n === 'tech_send_review') home.files[0].status = 'review';
     if (n === 'tech_dashboard') return { data: { projects: 1, open: 2, done: 0, overdue: 0, blocked: 1, people: [{ id: 'u-tech', name: 'Ayush K', hours: 3.5, checkin_hours: 8, status_changes: 2, uploads: 1, reviews: 1 }] }, error: null };
@@ -43,7 +45,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
     pg, errs = run(b, 'tech@goxl.in', 'u-tech')
     nav = pg.locator('#nav .ni').all_inner_texts()
-    check('member sees only their Tech and Team Space screens', [n.strip() for n in nav] == ['My tasks', 'Waiting on me', 'My projects', 'My documents', 'Growth Ladder', 'Idea Lab', 'Learning Hub', 'Team Chat'], nav)
+    check('member sees only their Tech screens and Growth Ladder', [n.strip() for n in nav] == ['My tasks', 'Waiting on me', 'My projects', 'My documents', 'Project Lab', 'Tech Chat', 'Tech Ideas', 'Tech Learning', 'Growth Ladder'], nav)
     check('member has no portal, search AI or quick create buttons', not any(pg.locator(s).is_visible() for s in ('#bPortal', '#bAi', '#bQc', '#bBell')))
     t = pg.inner_text('#main')
     check('own task, project code and dependency shown', all(x in t for x in ('Build the bot', 'GXL-C-0009', 'Design flows')), t)
@@ -51,6 +53,11 @@ with sync_playwright() as p:
     check('timer starts and button turns to Stop', calls(pg, 'tech_timer') and 'Stop timer' in pg.inner_text('#main'))
     pg.click('button[data-v="TA|progress"]'); time.sleep(0.4)
     check('status change goes through tech_set_status', calls(pg, 'tech_set_status')[0]['args'] == {'p_task': 'TA', 'p_status': 'progress'})
+    pg.click('button[data-a=tmBlock]'); pg.click('button[data-a=tmSaveBlock]'); time.sleep(0.3)
+    check('blocking without a reason is refused', len(calls(pg, 'tech_set_status')) == 1)
+    pg.fill('#tm-br', 'waiting for AWS keys'); pg.click('button[data-a=tmSaveBlock]'); time.sleep(0.5)
+    check('blocked status is sent with its reason and shown', calls(pg, 'tech_set_status')[-1]['args'] == {'p_task': 'TA', 'p_status': 'blocked', 'p_reason': 'waiting for AWS keys'} and 'waiting for AWS keys' in pg.inner_text('#main'))
+    pg.screenshot(path='/tmp/tech_blocked.png')
     pg.click('button[data-a=tmReview]'); time.sleep(0.4)
     check('file is sent for review', 'Waiting for review' in pg.inner_text('#main'))
     pg.set_input_files('input.tm-up', files=[{'name': 'r.pdf', 'mimeType': 'application/pdf', 'buffer': b'%PDF'}]); time.sleep(0.6)
@@ -59,13 +66,33 @@ with sync_playwright() as p:
     pg.click('button[data-v=waiting]'); time.sleep(0.3)
     check('waiting on me lists the blocked task', 'Launch bot' in pg.inner_text('#main'))
     pg.screenshot(path='/tmp/tech_member.png')
-    pg.click('#nav button[data-v=chat]'); time.sleep(0.6); pg.fill('#tc-in', 'hello <b>team</b>'); pg.press('#tc-in', 'Enter'); time.sleep(0.6)
+    pg.click('#nav button[data-v=tchat]'); time.sleep(0.6); pg.fill('#tc-in', 'hello <b>team</b>'); pg.press('#tc-in', 'Enter'); time.sleep(0.6)
     check('chat message is sent and shown as plain text', 'hello <b>team</b>' in pg.inner_text('#tc-list'))
     pg.fill('#tc-in', 'half typed'); time.sleep(5.6)
     check('refreshing the chat keeps what is being typed', pg.input_value('#tc-in') == 'half typed')
-    pg.click('#nav button[data-v=ideas]'); time.sleep(0.6); pg.fill('#ti-t', 'Lead scoring bot'); pg.click('button[data-a=tsIdea]'); time.sleep(0.6)
+    pg.fill('#tc-in', ''); pg.click('button[data-a=tsTag][data-v=everyone]'); pg.click('button[data-a=tsTag][data-v=Viraj]')
+    check('tag buttons write @ into the message', pg.input_value('#tc-in') == '@everyone @Viraj ', pg.input_value('#tc-in'))
+    pg.press('#tc-in', 'Enter'); time.sleep(0.6)
+    check('tags are highlighted', pg.locator('#tc-list .ts-at').all_inner_texts() == ['@everyone', '@Viraj'])
+    check('messages are posted in the tech room', all(m['space'] == 'tech' for m in pg.evaluate("window.__fake.tables.chat_messages")))
+    pg.screenshot(path='/tmp/tech_chat.png')
+    pg.evaluate("window.__fake.tables.chat_messages.push({id: 999999, space: 'tech', by_id: 'u-admin', by_name: 'Viraj Desai', body: '@Ayush please check <img src=x onerror=1>', at: new Date().toISOString()})")
+    pg.click('#nav button[data-v=lab]'); time.sleep(16)
+    check('unread mention shows a badge', pg.inner_text('#nav button[data-v=tchat] .ts-badge') == '1')
+    pg.click('#nav button[data-v=tchat]'); time.sleep(0.8)
+    check('opening the chat clears the badge and marks my mention', pg.locator('#nav button[data-v=tchat] .ts-badge').count() == 0 and pg.locator('#tc-list .ts-ping', has_text='please check').count() == 1 and pg.locator('#tc-list img').count() == 0)
+    pg.click('#nav button[data-v=lab]'); time.sleep(0.6)
+    check('member cannot edit skills or undo', pg.locator('button[data-a=lbSkills], button[data-a=lbUndo]').count() == 0)
+    pg.fill('#lb-n', 'Lead bot'); pg.set_input_files('#lb-f', files=[{'name': 'brief.pdf', 'mimeType': 'application/pdf', 'buffer': b'%PDF-1.4'}]); pg.click('button[data-a=lbSplit]'); time.sleep(0.8)
+    inv = pg.evaluate("window.__fake.calls.filter(c=>c.fn==='project-lab')")
+    check('document is sent to be split', inv and inv[0]['body']['name'] == 'Lead bot' and inv[0]['body']['pdf'] and inv[0]['body']['file_name'] == 'brief.pdf', inv)
+    check('assigned tasks are listed', 'Set up AWS' in pg.inner_text('#mbg') if pg.locator('#mbg').count() else 'Set up AWS' in pg.inner_text('body'))
+    pg.screenshot(path='/tmp/lab_result.png')
+    pg.click('button[data-a=lbDone]'); time.sleep(0.8)
+    pg.screenshot(path='/tmp/lab_member.png')
+    pg.click('#nav button[data-v=tideas]'); time.sleep(0.6); pg.fill('#ti-t', 'Lead scoring bot'); pg.click('button[data-a=tsIdea]'); time.sleep(0.6)
     check('idea is dropped', 'Lead scoring bot' in pg.inner_text('#main'))
-    pg.click('#nav button[data-v=hub]'); time.sleep(0.6); pg.fill('#th-t', 'AWS notes'); pg.fill('#th-u', 'javascript:alert(1)'); pg.click('button[data-a=tsShare]'); time.sleep(0.4)
+    pg.click('#nav button[data-v=thub]'); time.sleep(0.6); pg.fill('#th-t', 'AWS notes'); pg.fill('#th-u', 'javascript:alert(1)'); pg.click('button[data-a=tsShare]'); time.sleep(0.4)
     check('a non-web link is refused', not pg.evaluate("window.__fake.tables.hub_items||[]").__len__())
     pg.fill('#th-u', 'https://aws.amazon.com'); pg.click('button[data-a=tsShare]'); time.sleep(0.6)
     check('learning material is shared', 'AWS notes' in pg.inner_text('#main'))
@@ -98,6 +125,11 @@ with sync_playwright() as p:
     steps = pg.evaluate("window.__fake.tables.ladder_steps")
     check('send to everyone makes one step per other team member', len(steps) == 1 and steps[0]['user_id'] == 'u-tech' and 'Deep Work' in pg.inner_text('#main'), steps)
     pg.screenshot(path='/tmp/ladder.png')
+    check('lead sees both rooms in the menu', [pg.locator('#nav .ni[data-v=%s] .t' % v).inner_text().strip() for v in ('chat', 'lab', 'tchat')] == ['Team Chat', 'Project Lab', 'Tech Chat'])
+    pg.click('#nav .ni[data-v=lab]'); time.sleep(0.8)
+    pg.fill('.lb-sk[data-id=u-tech]', 'AI and LLM lead'); pg.click('button[data-a=lbSkills]'); time.sleep(0.8)
+    check('lead saves who does what', [r['skills'] for r in pg.evaluate("window.__fake.tables.tech_skills")] == ['AI and LLM lead'])
+    pg.screenshot(path='/tmp/lab_admin.png', full_page=True)
     check('no script errors (admin)', not errs, errs)
     b.close()
 print('%d failed' % len(fails)); sys.exit(1 if fails else 0)

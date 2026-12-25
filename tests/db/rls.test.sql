@@ -695,5 +695,37 @@ delete from org_items where kind in ('ttask','tproject'); delete from tech_lab; 
 delete from profiles where id in (:'F',:'G');
 commit;
 
+-- ---------- calendar tags ----------
+begin;
+insert into profiles(id,email,name,role,status) values (:'F','m1@t.in','Mem One','Tech Member','Active');
+select t.login(:'D');
+insert into calendar_bookings(title,date,space) values ('Client day','2027-01-04','company'),('Demo day','2027-01-05','tech');
+select t.logout();
+select t.login(:'F');
+select t.check(t.n($$select 1 from calendar_bookings$$)=1 and t.n($$select 1 from calendar_bookings where title='Demo day'$$)=1, 'Tech Member sees only Tech events');
+select t.check(t.denied($$insert into calendar_bookings(title,date,space) values ('x','2027-01-06','company')$$), 'Tech Member cannot book a Consulting event');
+select t.check(t.denied($$insert into calendar_bookings(title,date,space,by_name) values ('x','2027-01-06','tech','Someone')$$), 'cannot fake who booked');
+insert into calendar_bookings(title,date,time,space) values ('Sprint review','2027-01-07','15:30','tech');
+select t.check((select by_name from calendar_bookings where title='Sprint review')='Mem One', 'booking is stamped with the person');
+delete from calendar_bookings;
+select t.check(t.n($$select 1 from calendar_bookings$$)=1, 'can remove own booking, not someone else''s');
+select t.check(tech_my_hours()=0, 'own hours');
+insert into calendar_bookings(title,date,space,with_founder) values ('1:1','2027-01-08','tech',true);
+select t.check((select status from calendar_bookings where title='1:1')='requested', 'meeting with the founder starts as a request');
+update calendar_bookings set status='accepted' where title='1:1';
+select t.check((select status from calendar_bookings where title='1:1')='requested', 'cannot accept own request');
+select t.logout();
+insert into profiles(id,email,name,role,status) values (:'G','m2@t.in','Mem Two','Tech Member','Active');
+select t.login(:'G');
+select t.check(t.n($$select 1 from calendar_bookings where title='1:1'$$)=0, 'another member cannot see the request');
+select t.logout();
+select t.login(:'D');
+update calendar_bookings set status='accepted' where title='1:1';
+select t.check((select status from calendar_bookings where title='1:1')='accepted', 'founder accepts');
+select t.logout();
+delete from profiles where id=:'G';
+delete from calendar_bookings; delete from profiles where id=:'F';
+commit;
+
 select ok, name from t.results where not ok;
 select format('%s checks, %s failed', count(*), count(*) filter (where not ok)) as summary from t.results;

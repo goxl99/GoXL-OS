@@ -24,7 +24,12 @@ FAKE += r"""
 CFG = "window.GX_CONFIG={supabaseUrl:'https://fake.supabase.co',supabaseAnonKey:'k',siteUrl:'http://localhost/'};"
 profiles = [{'id': 'u-admin', 'email': 'admin@goxl.in', 'name': 'Viraj Desai', 'role': 'Super Admin', 'status': 'Active', 'access': {}, 'client_id': None},
             {'id': 'u-tech', 'email': 'tech@goxl.in', 'name': 'Ayush K', 'role': 'Tech Member', 'status': 'Active', 'access': {}, 'client_id': None}]
-seed = {'clients': [], 'client_items': [], 'org_items': [], 'settings': [], 'profiles': profiles}
+import datetime
+soon = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
+books = [{'id': 1, 'title': 'Team demo', 'date': soon, 'time': '11:00', 'type': 'Event', 'space': 'tech', 'notes': '', 'by_id': 'u-admin', 'by_name': 'Viraj Desai'},
+         {'id': 2, 'title': 'Client day', 'date': soon, 'time': '', 'type': 'Important date', 'space': 'company', 'notes': '', 'by_id': 'u-admin', 'by_name': 'Viraj Desai'}]
+# the fake database has no row rules, so the member run is seeded with Tech events only
+seed = {'calendar_bookings': books[:1], 'clients': [], 'client_items': [], 'org_items': [], 'settings': [], 'profiles': profiles}
 users = {'admin@goxl.in': {'id': 'u-admin', 'password': 'correct-horse-9'}, 'tech@goxl.in': {'id': 'u-tech', 'password': 'correct-horse-9'}}
 fails = []
 def check(name, cond, detail=''):
@@ -45,8 +50,29 @@ with sync_playwright() as p:
     b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
     pg, errs = run(b, 'tech@goxl.in', 'u-tech')
     nav = pg.locator('#nav .ni').all_inner_texts()
-    check('member sees only their Tech screens and Growth Ladder', [n.strip() for n in nav] == ['My tasks', 'Waiting on me', 'My projects', 'My documents', 'Project Lab', 'Tech Chat', 'Tech Ideas', 'Tech Learning', 'Growth Ladder'], nav)
+    check('member sees only their Tech screens and Growth Ladder', [n.strip() for n in nav] == ['Overview', 'My tasks', 'Waiting on me', 'Calendar', 'My projects', 'My documents', 'Project Lab', 'Tech Chat', 'Tech Ideas', 'Tech Learning', 'Growth Ladder'], nav)
     check('member has no portal, search AI or quick create buttons', not any(pg.locator(s).is_visible() for s in ('#bPortal', '#bAi', '#bQc', '#bBell')))
+    o = pg.inner_text('#main')
+    check('member lands on an overview of their own work', all(x in o for x in ('Open tasks', 'Today', 'Coming up', 'What is blocking me', 'Who is waiting on me', 'Upcoming Tech events', 'Build the bot', 'Team demo', 'Holding up')), o)
+    check('overview shows no Consulting event', 'Client day' not in o)
+    pg.screenshot(path='/tmp/overview.png')
+    pg.click('#nav button[data-v=calendar]'); time.sleep(0.5)
+    pg.click('button[data-a=evNew]'); check('member can only tag Tech', pg.locator('#ev-s option').all_inner_texts() == ['Tech'])
+    pg.fill('#ev-t', 'Sprint review'); pg.fill('#ev-d', time.strftime('%Y-%m-%d')); pg.click('button[data-a=evSave]'); time.sleep(0.8)
+    booked = pg.evaluate("window.__fake.tables.calendar_bookings.find(b=>b.title==='Sprint review')")
+    check('member books a Tech event and sees it', booked and booked['space'] == 'tech' and 'Sprint review' in pg.inner_text('#main'), booked)
+    pg.screenshot(path='/tmp/member_calendar.png')
+    pg.click('button[data-a=evNew]'); pg.fill('#ev-t', 'One to one'); pg.fill('#ev-h', '16:00'); pg.check('#ev-v'); pg.click('button[data-a=evSave]'); time.sleep(0.8)
+    asked = pg.evaluate("window.__fake.tables.calendar_bookings.find(b=>b.title==='One to one')")
+    check('member asks for a meeting with Viraj', asked and asked['with_founder'] is True and asked['type'] == 'Meeting', asked)
+    pg.click('#nav button[data-v=overview]'); time.sleep(0.4)
+    pg.click('button[data-a=evOpen] >> nth=0')
+    with pg.expect_download() as dl:
+        pg.click('button[data-a=evIcs]')
+    body = open(dl.value.path()).read()
+    check('add to my calendar gives a calendar file', 'BEGIN:VEVENT' in body and 'SUMMARY:' in body and 'DTSTART' in body, body)
+    pg.click('button[data-a=closeM]')
+    pg.click('#nav button[data-v=tasks]'); time.sleep(0.4)
     t = pg.inner_text('#main')
     check('own task, project code and dependency shown', all(x in t for x in ('Build the bot', 'GXL-C-0009', 'Design flows')), t)
     pg.click('button[data-a=tmTimer]'); time.sleep(0.4)
@@ -101,7 +127,18 @@ with sync_playwright() as p:
     check('member app never loads company tables', not (tables & {'clients', 'client_items', 'org_items', 'settings'}), tables)
     check('no script errors (member)', not errs, errs)
 
+    seed['calendar_bookings'] = books + [{'id': 3, 'title': 'Career chat', 'date': soon, 'time': '15:00', 'type': 'Meeting', 'space': 'tech', 'notes': '', 'with_founder': True, 'status': 'requested', 'by_id': 'u-ayush', 'by_name': 'Ayush Kumar'}]
     pg, errs = run(b, 'admin@goxl.in', 'u-admin')
+    pg.click('#nav .ni[data-v=calendar]'); time.sleep(1)
+    m = pg.inner_text('#main')
+    check('lead calendar shows both tags', 'Tech · 11:00 Team demo' in m and 'Consulting · Client day' in m, m[:600])
+    pg.click('button[data-a=evTag][data-v=tech]'); time.sleep(0.4); m = pg.inner_text('#main')
+    check('GoXL Tech filter hides Consulting', 'Team demo' in m and 'Client day' not in m)
+    pg.screenshot(path='/tmp/lead_calendar.png')
+    check('founder sees the meeting request', 'Meeting requests for you' in pg.inner_text('#main'))
+    pg.click('button[data-a=evAnswer] >> nth=0'); time.sleep(0.8)
+    check('founder accepts it', pg.evaluate("window.__fake.tables.calendar_bookings.find(b=>b.id===3).status") == 'accepted')
+    pg.click('button[data-a=evTag][data-v=""]')
     pg.click('#nav .ni[data-v=tech]'); time.sleep(0.8)
     pg.click('button[data-a=tmNewProject]'); pg.fill('#tm-pn', 'Bot project'); pg.fill('#tm-pc', 'GXL-C-0009'); pg.click('button[data-a=tmSaveProject]'); time.sleep(0.4)
     def add_task(title, dep=None):
@@ -130,6 +167,23 @@ with sync_playwright() as p:
     pg.fill('.lb-sk[data-id=u-tech]', 'AI and LLM lead'); pg.click('button[data-a=lbSkills]'); time.sleep(0.8)
     check('lead saves who does what', [r['skills'] for r in pg.evaluate("window.__fake.tables.tech_skills")] == ['AI and LLM lead'])
     pg.screenshot(path='/tmp/lab_admin.png', full_page=True)
+    pg.evaluate("DB.users.find(u=>u.id==='u-tech').access={crm:'view',team:'view'}; window.__fake.tables.tech_grants=[]; go('users')")
+    pg.evaluate("ACT.editUser('u-tech')"); time.sleep(0.8)
+    check('a Tech Member shows GoXL Tech settings, not the module grid', 'GoXL Tech settings' in pg.inner_text('#md') and pg.locator('#md [data-uacc]').count() == 0 and pg.locator('#md .tm-ac').count() >= 2)
+    pg.screenshot(path='/tmp/user_tech.png')
+    pg.locator('#md .tm-ac[value^="dash|"]').check(); pg.click('button[data-a=saveEdit]'); time.sleep(0.8)
+    check('saving clears old module levels and stores the extra access', pg.evaluate("Object.keys(window.__fake.tables.profiles.find(p=>p.id==='u-tech').access).length") == 0 and [g['type'] for g in pg.evaluate("window.__fake.tables.tech_grants")] == ['dash'])
+    pg.evaluate("ACT.editUser('u-tech')"); time.sleep(0.8)
+    pg.locator('#md .tm-ac[value^="dash|"]').uncheck(); pg.click('button[data-a=saveEdit]'); time.sleep(0.8)
+    check('unticking removes the extra access', pg.evaluate("window.__fake.tables.tech_grants") == [])
+    pg.evaluate("ACT.editUser('u-tech')"); time.sleep(0.5); pg.select_option('#er', 'Team Member')
+    check('changing the role brings the grid back', pg.locator('#md [data-uacc]').count() > 10)
+    pg.evaluate("closeM()")
+    pg.evaluate("DB.users.find(u=>u.id==='u-tech').access={crm:'view',team:'view'}; go('users')")
+    check('users table says GoXL Tech only', 'GoXL Tech only' in pg.inner_text('#main'))
+    pg.evaluate("ACT.viewAs('u-tech')"); time.sleep(0.3)
+    check('View as does not show company pages for a Tech Member', pg.evaluate("S.as") is None and 'cannot open clients' in pg.inner_text('#md'))
+    pg.evaluate("closeM()")
     check('no script errors (admin)', not errs, errs)
     b.close()
 print('%d failed' % len(fails)); sys.exit(1 if fails else 0)

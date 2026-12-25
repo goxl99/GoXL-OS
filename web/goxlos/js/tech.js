@@ -60,13 +60,16 @@
 
   /* ---------- member workspace ---------- */
 
-  var M = { tab: 'tasks', home: null, day: null };
-  var TABS = [['tasks', 'My tasks'], ['waiting', 'Waiting on me'], ['projects', 'My projects'], ['docs', 'My documents']];
+  var M = { tab: 'overview', home: null, day: null, hours: 0 };
+  var TABS = [['overview', 'Overview'], ['tasks', 'My tasks'], ['waiting', 'Waiting on me'], ['calendar', 'Calendar'], ['projects', 'My projects'], ['docs', 'My documents']];
 
   async function loadHome() {
     M.home = await call('tech_home');
     var r = await sb().from('attendance').select('*').eq('day', iso(new Date())).eq('user_id', GX_ME.id).maybeSingle();
     M.day = (r && r.data) || null;
+    var h = await sb().rpc('tech_my_hours');
+    M.hours = (h && h.data) || 0;
+    if (window.GXEvents) await GXEvents.load().catch(function () {});   // the rest of the workspace still works without events
   }
   async function reload() { await loadHome(); if (M.tab === 'dash') await loadDash(); drawMember(); }
 
@@ -98,6 +101,8 @@
     var h = M.home;
     if (window.GXTeam && GXTeam.has(M.tab)) return GXTeam.body(M.tab);
     if (M.tab === 'dash') return hd('Dashboard', 'GoXL Tech') + dashHTML();
+    if (M.tab === 'overview') return GXEvents.overview(M.home, M.hours);
+    if (M.tab === 'calendar') return GXEvents.calendar(M.home);
     if (M.tab === 'waiting') {
       var rows = [];
       h.tasks.filter(function (t) { return t.status !== 'done'; }).forEach(function (t) {
@@ -196,6 +201,50 @@
     (DB.ttasks || []).forEach(function (t) { (t.files || []).forEach(function (f) { if (f.path) out.push({ path: f.path, name: f.name }); }); });
     (DB.clients || []).forEach(function (c) { (c.docs || []).forEach(function (d) { if (d.path) out.push({ path: d.path, name: c.name + ' · ' + d.name }); }); });
     return out;
+  }
+
+  /* ---------- the GoXL Tech settings inside Users & access ---------- */
+  var box = null;   // { uid, grants } for the open user dialog; null until read, so Save never removes what it has not shown
+  var gkey = function (g) { return g.type + '|' + g.ref + '|' + (g.label || ''); };
+  var tick = function (value, label, on) { return '<label style="display:flex;align-items:center;justify-content:flex-start;gap:8px;margin:6px 0;cursor:pointer"><input type="checkbox" class="tm-ac" style="width:auto;margin:0;flex:none" value="' + esc(value) + '"' + (on ? ' checked' : '') + '><span>' + esc(label) + '</span></label>'; };
+  function boxInner() {
+    var has = {}; box.grants.forEach(function (g) { has[g.type + '|' + g.ref] = true; });
+    var docs = box.grants.filter(function (g) { return g.type === 'doc'; });
+    return '<h4 style="margin:10px 0 4px">Extra access</h4>' + tick('dash||Tech dashboard', 'Tech dashboard (hours and activity of the Tech team)', has['dash|']) +
+      techProjects().map(function (p) { return tick('project|' + p.id + '|' + p.name, 'Show project: ' + p.name, has['project|' + p.id]); }).join('') +
+      docs.map(function (g) { return tick(gkey(g), 'Document: ' + g.label, true); }).join('') +
+      '<p class="faint sm">Share a new document from the GoXL Tech page.</p>';
+  }
+  function accessBox(uid) {
+    box = null;
+    if (uid && sb()) sb().from('tech_grants').select('*').eq('user_id', uid).then(function (r) {
+      if (r.error) { toast(r.error.message); return; }
+      box = { uid: uid, grants: r.data || [] };
+      if (el('tm-box')) el('tm-box').innerHTML = boxInner();
+    });
+    return '<div class="mx" style="display:block"><h4 style="margin:0 0 4px">GoXL Tech settings</h4>' +
+      '<p class="sm">They can open: Overview, My tasks, Waiting on me, Calendar (Tech events only), My projects, My documents, Project Lab, Tech Chat, Tech Ideas, Tech Learning and Growth Ladder.</p>' +
+      '<p class="sm">They cannot open clients, CRM, accounts, team, company documents or company chat.</p>' +
+      '<div id="tm-box">' + (uid ? '<p class="faint sm">Loading extra access…</p>' : '<p class="faint sm">Create the login first, then open it to give extra access.</p>') + '</div></div>';
+  }
+  async function saveAccess(uid) {
+    if (!box || box.uid !== uid) return;
+    var want = [].slice.call(document.querySelectorAll('.tm-ac')).filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+    var wantKey = want.map(function (v) { return v.split('|').slice(0, 2).join('|'); });
+    var had = box.grants.map(function (g) { return g.type + '|' + g.ref; });
+    for (var i = 0; i < want.length; i++) {
+      var p = want[i].split('|');
+      if (had.indexOf(p[0] + '|' + p[1]) >= 0) continue;
+      var r = await sb().from('tech_grants').insert({ user_id: uid, type: p[0], ref: p[1], label: p.slice(2).join('|') });
+      if (r.error) throw r.error;
+    }
+    for (var j = 0; j < box.grants.length; j++) {
+      var g = box.grants[j];
+      if (wantKey.indexOf(g.type + '|' + g.ref) >= 0) continue;
+      var d = await sb().from('tech_grants').delete().eq('user_id', uid).eq('type', g.type).eq('ref', g.ref);
+      if (d.error) throw d.error;
+    }
+    box = null; L.loaded = false;
   }
 
   PG.tech = function () {
@@ -321,5 +370,5 @@
     }
   };
 
-  window.GXTech = { startMember: startMember, reload: reload, visible: visible, tab: function () { return M.tab; } };
+  window.GXTech = { startMember: startMember, accessBox: accessBox, saveAccess: saveAccess, reload: reload, visible: visible, tab: function () { return M.tab; } };
 })();

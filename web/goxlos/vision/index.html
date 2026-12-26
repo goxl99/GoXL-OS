@@ -244,7 +244,12 @@ const now=new Date();
 const fresh=()=>({name:'',year:now.getMonth()>8?now.getFullYear()+1:now.getFullYear(),goals:[]});
 let D=fresh(),sb=null,uid=null,saveT,saveQ=Promise.resolve(),rev=0,saved=0,active=null;
 const state=t=>{$('save').textContent=t};
+/* public page: no login, the board is kept in this browser (IndexedDB holds photos that localStorage cannot) */
+const PUB=!!window.GX_PUBLIC;
+const local=(mode,fn)=>new Promise((ok,no)=>{const o=indexedDB.open('gx-vision-public',1);o.onupgradeneeded=()=>o.result.createObjectStore('b');o.onerror=()=>no(o.error);
+o.onsuccess=()=>{const t=o.result.transaction('b',mode),r=fn(t.objectStore('b'));t.oncomplete=()=>{o.result.close();ok(r.result)};t.onerror=t.onabort=()=>{o.result.close();no(t.error)}}});
 const flush=()=>{clearTimeout(saveT);return saveQ=saveQ.then(async()=>{if(!uid||rev===saved)return;const r=rev;state('Saving…');
+if(PUB){try{await local('readwrite',s=>s.put(D,'board'));saved=r;state('Saved on this device')}catch(e){saved=r;state('Not saved: use Save a backup')}return}
 const{error}=await sb.from('vision_boards').upsert({user_id:uid,data:D,updated_at:new Date().toISOString()});
 if(error){state('Not saved, retrying');clearTimeout(saveT);saveT=setTimeout(flush,8000)}else{saved=r;state(rev===saved?'Saved':'Saving…')}}).catch(()=>{state('Not saved, retrying');saveT=setTimeout(flush,8000)})};
 const persist=()=>{rev++;state('Saving…');clearTimeout(saveT);saveT=setTimeout(flush,900)};
@@ -381,14 +386,16 @@ $('restore').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].t
 j=clean(j);D=j;persist();$('name').value=D.name;$('year').value=D.year;paint();alertTop('Backup restored.')}catch(x){alertTop('That file is not a board backup.')}e.target.value=''};
 $('wipe').onclick=e=>{if(sure(e.target)){D=fresh();active=null;persist();$('name').value='';$('year').value=D.year;paint()}};
 const gate=(msg,link)=>{$('gate').innerHTML=esc(msg)+(link?'<p><a class="btn" href="../">'+link+'</a></p>':'<p><button onclick="location.reload()">Try again</button></p>')};
-(async()=>{try{const cfg=window.GX_CONFIG||{};sb=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey);
+const show=()=>{if(D.phone&&[...$('phone').options].some(o=>o.value===D.phone))$('phone').value=D.phone;$('cw').value=D.cw||'';$('ch').value=D.ch||'';showCustom();
+$('name').value=D.name;$('year').value=D.year;$('gate').hidden=true;$('board').hidden=false;$('guide').open=!D.goals.length;paint();document.fonts?.ready.then(draw)};
+if(PUB){$('share').onclick=async()=>{const url='https://www.goxl.in/visionboard';try{if(navigator.share)await navigator.share({title:'Build your Vision Board',url});else{await navigator.clipboard.writeText(url);$('share').textContent='Link copied'}}catch(e){if(e.name!=='AbortError')$('share').textContent=url}};
+(async()=>{uid='this-device';try{const d=await local('readonly',s=>s.get('board'));if(d)D=clean(d)}catch(e){console.error(e)}show()})()}
+else (async()=>{try{const cfg=window.GX_CONFIG||{};sb=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey);
 const{data:{session}}=await sb.auth.getSession();if(!session){gate('Sign in to GoXL OS to build your vision board.','Sign in');return}
 const p=await sb.from('profiles').select('name,status').eq('id',session.user.id).maybeSingle();if(p.error)throw p.error;
 if(!p.data||p.data.status!=='Active'){gate('This login is not active. Please contact GoXL.','Back to GoXL OS');return}
 const r=await sb.from('vision_boards').select('data').eq('user_id',session.user.id).maybeSingle();if(r.error)throw r.error;
 uid=session.user.id;D=r.data?clean(r.data.data):{...fresh(),name:String(p.data.name||'').split(' ')[0].slice(0,30)};
-$('who').textContent=p.data.name||'';$('name').value=D.name;$('year').value=D.year;
-if(D.phone&&[...$('phone').options].some(o=>o.value===D.phone))$('phone').value=D.phone;$('cw').value=D.cw||'';$('ch').value=D.ch||'';showCustom();
-$('gate').hidden=true;$('board').hidden=false;$('guide').open=!D.goals.length;paint();document.fonts?.ready.then(draw);
+$('who').textContent=p.data.name||'';show();
 sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'){uid=null;location.reload()}})}catch(e){console.error(e);gate('Your board could not be loaded.')}})();
 </script></body></html>

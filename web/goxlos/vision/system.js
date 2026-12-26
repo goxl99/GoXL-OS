@@ -71,10 +71,10 @@ function achieve(g){D.proofs=D.proofs||[];if(D.proofs.length>=MAX_PROOFS){alertT
 D.proofs.push({title:g.title||'My goal',date:dayKey(6),pic:''});D.goals.splice(D.goals.indexOf(g),1);persist();paint();alertTop('Moved to your Proof Wall. Add a real photo of it.')}
 
 /* 9 boxes: money, career, audience / home, you, travel / vehicle, body, proof wall */
-async function boardSystem(x,W,H,u,kind,goals,imgs){const m=30*u,gap=12*u,top=kind==='wall'?H*.17:30*u,foot=H-(kind==='wall'?150:110)*u;
+async function boardSystem(x,W,H,u,kind,goals,imgs){const wide=W>H,m=30*u,gap=12*u,top=kind==='wall'?H*.17:30*u,foot=H-(kind==='wall'?150:110)*u;
 const boxes=['money','career','audience','home',null,'travel','vehicle','body','proof'],used=new Set();
 const inBox=boxes.map(k=>{const b=BUCKETS.find(b=>b[0]===k);if(!b)return[];const l=goals.filter(g=>b[2].includes(g.type)).slice(0,PER_BUCKET);l.forEach(g=>used.add(g));return l});
-const rest=goals.filter(g=>!used.has(g)),strip=rest.length?250*u:0,y0=top+90*u,y1=foot-64*u-strip,cw=(W-2*m-2*gap)/3,ch=(y1-y0-2*gap)/3;
+const rest=goals.filter(g=>!used.has(g)),strip=rest.length&&!wide?250*u:0,side=rest.length&&wide?(rest.length>4?520:300)*u:0,y0=top+90*u,y1=wide?H-140*u:foot-64*u-strip,cw=(W-2*m-2*gap-(side?side+gap:0))/3,ch=(y1-y0-2*gap)/3;
 const frame=(cx,cy,w,h,label,hint,dash)=>{x.save();x.beginPath();x.roundRect(cx,cy,w,h,16*u);x.fillStyle=dash?'#0F2A1E':'#17382a';x.fill();if(dash){x.setLineDash([14*u,10*u]);x.strokeStyle='#C8E600';x.lineWidth=3*u;x.stroke()}
 x.textAlign='center';x.fillStyle='#C8E600';x.fillText(fit(x,label,w-24*u,26*u),cx+w/2,cy+h/2-8*u);x.fillStyle='#a9bdb2';x.font=`500 ${19*u}px Montserrat,sans-serif`;wrap(x,hint,w-30*u,3).forEach((l,j)=>x.fillText(l,cx+w/2,cy+h/2+24*u+j*25*u));x.restore()};
 const cover=(im,cx,cy,w,h)=>{x.save();x.beginPath();x.roundRect(cx,cy,w,h,14*u);x.clip();const k=Math.max(w/im.width,h/im.height);x.drawImage(im,cx+w/2-im.width*k/2,cy+h/2-im.height*k/2,im.width*k,im.height*k);x.restore()};
@@ -86,5 +86,7 @@ if(!pics.length){frame(cx,cy,cw,ch,'PROOF WALL','Real photos go here as you achi
 const cols=pics.length>1?2:1,rows=Math.ceil(pics.length/2),pw=(cw-(cols-1)*6*u)/cols,ph=(ch-(rows-1)*6*u)/rows;pics.forEach((im,j)=>cover(im,cx+(j%2)*(pw+6*u),cy+Math.floor(j/2)*(ph+6*u),pw,ph));continue}
 const list=inBox[i],b=BUCKETS.find(b=>b[0]===k);
 if(!list.length){frame(cx,cy,cw,ch,b[1].toUpperCase(),'Add a number and a daily action',false);continue}
-const h=(ch-(list.length-1)*6*u)/list.length;list.forEach((g,j)=>tile(x,g,imgs[goals.indexOf(g)],cx,cy+j*(h+6*u),cw,h,u,b[1]))}
-if(rest.length){const n=rest.length,w=Math.min(cw,(W-2*m-(n-1)*8*u)/n),left=(W-n*w-(n-1)*8*u)/2;rest.forEach((g,j)=>tile(x,g,imgs[goals.indexOf(g)],left+j*(w+8*u),y1+gap,w,strip-gap,u,CATS[catOf(g)]))}}
+const h=(ch-(list.length-1)*6*u)/list.length;list.forEach((g,j)=>tile(x,g,imgs[goals.indexOf(g)],cx,cy+j*(h+6*u),cw,h,u,b[1],wide))}
+if(rest.length&&wide){const cols=rest.length>4?2:1,rows=Math.ceil(rest.length/cols),w=(side-(cols-1)*8*u)/cols,h=Math.min(ch,(y1-y0-(rows-1)*8*u)/rows);
+rest.forEach((g,j)=>tile(x,g,imgs[goals.indexOf(g)],W-m-side+(j%cols)*(w+8*u),y0+Math.floor(j/cols)*(h+8*u),w,h,u,CATS[catOf(g)],wide))}
+else if(rest.length){const n=rest.length,w=Math.min(cw,(W-2*m-(n-1)*8*u)/n),left=(W-n*w-(n-1)*8*u)/2;rest.forEach((g,j)=>tile(x,g,imgs[goals.indexOf(g)],left+j*(w+8*u),y1+gap,w,strip-gap,u,CATS[catOf(g)]))}}

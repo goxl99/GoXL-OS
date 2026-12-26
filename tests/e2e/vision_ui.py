@@ -122,6 +122,13 @@ with sync_playwright() as p:
         pg.select_option('#layout', layout)
         with pg.expect_download() as dl: pg.click('button[data-s=a4]')
         dl.value.save_as('/tmp/board_%s.png' % layout)
+    from struct import unpack
+    size = lambda f: unpack('>II', open(f, 'rb').read(24)[16:])
+    check('A4 prints landscape', size('/tmp/board_system.png') == (3508, 2480) and size('/tmp/board_grid.png') == (3508, 2480), (size('/tmp/board_system.png'), size('/tmp/board_grid.png')))
+    pg.select_option('#phone', '1080x1920')
+    with pg.expect_download() as dl: pg.click('button[data-s=wall]')
+    dl.value.save_as('/tmp/board_wall.png')
+    check('phone wallpaper stays portrait', size('/tmp/board_wall.png') == (1080, 1920), size('/tmp/board_wall.png'))
     check('both board layouts download', os.path.getsize('/tmp/board_system.png') > 20000 and os.path.getsize('/tmp/board_grid.png') > 20000 and not errs, errs)
     again, errs2 = page(b, prof('Client', 'c1'), board={'user_id': 'u-1', 'data': d}, w=390); again.goto(BASE + 'vision/'); again.wait_for_selector('#goals .card')
     check('everything comes back on a phone', again.input_value('#income') == '50000' and again.locator('#mepic img').count() == 1 and again.locator('#proofs figure img').count() == 1 and again.locator('[data-plan="1"]').is_checked() and not errs2, errs2)

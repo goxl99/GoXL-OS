@@ -35,7 +35,7 @@
         if (st.count) out.count = total;
         return out;
       }
-      if (st.op === 'insert') { st.rows.forEach(r => t.push({ ...JSON.parse(JSON.stringify(r)), seq: ++seq, updated_at: stamp() })); return { error: null }; }
+      if (st.op === 'insert') { st.rows.forEach(r => t.push({ ...(name === 'announcements' ? { id: 'ann' + (seq + 1), created_at: stamp() } : {}), ...JSON.parse(JSON.stringify(r)), seq: ++seq, updated_at: stamp() })); return { error: null }; }
       if (st.op === 'upsert') { st.rows.forEach(r => { const i = t.findIndex(x => pk[name].every(c => x[c] === r[c])); const c = JSON.parse(JSON.stringify(r)); if (i >= 0) t[i] = { ...t[i], ...c, updated_at: stamp() }; else t.push({ ...c, seq: ++seq, updated_at: stamp() }); }); return { error: null }; }
       if (st.op === 'update') { hit().forEach(r => Object.assign(r, JSON.parse(JSON.stringify(st.patch)), { updated_at: stamp() })); return { error: null }; }
       if (st.op === 'delete') { const h = new Set(hit()); tables[name] = t.filter(r => !h.has(r)); return { error: null }; }

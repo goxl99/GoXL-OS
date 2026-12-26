@@ -50,7 +50,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
     pg, errs = run(b, 'tech@goxl.in', 'u-tech')
     nav = pg.locator('#nav .ni').all_inner_texts()
-    check('member sees only their Tech screens and Growth Ladder', [n.strip() for n in nav] == ['Overview', 'My tasks', 'Waiting on me', 'Calendar', 'My projects', 'My documents', 'To review (1)', 'Project Lab', 'Tech Chat', 'Tech Ideas', 'Tech Learning', 'Growth Ladder', 'Vision Board'], nav)
+    check('member sees only their Tech screens and Growth Ladder', [n.strip() for n in nav] == ['Overview', 'My tasks', 'Waiting on me', 'Calendar', 'My projects', 'My documents', 'To review (1)', 'Project Lab', 'Tech Chat', 'Tech Ideas', 'Tech Learning', 'Growth Ladder', 'Vision Board', 'Announcements'], nav)
     check('member has no portal, search AI or quick create buttons', not any(pg.locator(s).is_visible() for s in ('#bPortal', '#bAi', '#bQc', '#bBell')))
     o = pg.inner_text('#main')
     check('member lands on an overview of their own work', all(x in o for x in ('Open tasks', 'Today', 'Coming up', 'What is blocking me', 'Who is waiting on me', 'Upcoming Tech events', 'Build the bot', 'Team demo', 'Holding up')), o)

@@ -85,7 +85,7 @@ with sync_playwright() as p:
     # --- team member: restricted nav
     pg, errs = fresh(b); pg.goto(BASE); pg.wait_for_selector('#auth.on'); login(pg, 'team@goxl.in'); pg.wait_for_selector('#nav .ni')
     labels = [x.strip() for x in pg.locator('#nav .ni .t').all_inner_texts()]
-    check('team member limited to granted modules', set(labels) == {'Tasks', 'Clients', 'Documents', 'Growth Ladder', 'Idea Lab', 'Learning Hub', 'Team Chat', 'Vision Board'}, labels)
+    check('team member limited to granted modules', set(labels) == {'Tasks', 'Clients', 'Documents', 'Growth Ladder', 'Idea Lab', 'Learning Hub', 'Team Chat', 'Vision Board', 'Announcements'}, labels)
     pg.evaluate("go('invoices')")
     check('team member blocked from invoices', 'No access' in pg.inner_text('#main'))
     allerrs.extend(errs)

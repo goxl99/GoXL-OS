@@ -1,0 +1,7 @@
+#annbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px;border-left:5px solid #D9482B}
+#annbar .anntext{flex:1;min-width:220px;display:flex;flex-direction:column;gap:2px}
+.annc:not(:empty){display:inline-block;margin-left:6px;min-width:18px;padding:0 5px;border-radius:9px;background:#D9482B;color:#fff;font:700 11px/18px var(--fh);text-align:center}
+#annbox{position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px}
+#annbox>.card{width:min(520px,100%);max-height:85vh;overflow:auto}
+#annbox form{display:grid;gap:8px;margin-bottom:16px}
+#annbox article{border-top:1px solid var(--line);padding:12px 0}#annbox article p{margin:4px 0 8px}

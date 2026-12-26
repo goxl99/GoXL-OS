@@ -9,3 +9,8 @@
 
 /goxlos/vendor/*
   Cache-Control: public, max-age=31536000, immutable
+
+# Vision Board only: allows free web photos from Wikimedia.
+/goxlos/vision/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://upload.wikimedia.org https://thumb.wikimedia.org; connect-src 'self' https://*.supabase.co https://commons.wikimedia.org; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'

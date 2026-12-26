@@ -760,6 +760,25 @@ select t.login(:'F');
 select t.check(jsonb_array_length(tech_leads())=1 and tech_leads()->0->>'company'='Robo Works', 'granted member views only Tech leads');
 select t.logout();
 delete from tech_docs; delete from org_items where key in ('LT1','LC1'); delete from profiles where id in (:'F',:'G');
+-- Vision Board: each login reads and writes only its own board
+insert into auth.users(id,email) values ('00000000-0000-0000-0000-0000000000b1','vb1@t.in'),('00000000-0000-0000-0000-0000000000b2','vb2@t.in');
+insert into profiles(id,email,name,role,status) values ('00000000-0000-0000-0000-0000000000b1','vb1@t.in','VB One','Team Member','Active'),('00000000-0000-0000-0000-0000000000b2','vb2@t.in','VB Two','Tech Member','Active')
+  on conflict (id) do update set role=excluded.role, status='Active';
+select t.login('00000000-0000-0000-0000-0000000000b1');
+insert into vision_boards(user_id,data) values ('00000000-0000-0000-0000-0000000000b1','{"goals":[]}');
+select t.check(t.n($$select 1 from vision_boards$$)=1, 'owner saves and reads their vision board');
+select t.logout();
+select t.login('00000000-0000-0000-0000-0000000000b2');
+select t.check(t.n($$select 1 from vision_boards$$)=0, 'another login cannot read the board');
+select t.check(t.denied($$update vision_boards set data='{}'$$), 'another login cannot change the board');
+select t.check(t.denied($$delete from vision_boards$$), 'another login cannot delete the board');
+select t.check(t.denied($$insert into vision_boards(user_id,data) values ('00000000-0000-0000-0000-0000000000b1','{}') on conflict (user_id) do update set data='{}'$$), 'cannot write a board under another name');
+select t.logout();
+update profiles set status='Disabled' where id='00000000-0000-0000-0000-0000000000b1';
+select t.login('00000000-0000-0000-0000-0000000000b1');
+select t.check(t.n($$select 1 from vision_boards$$)=0, 'a disabled login cannot read its board');
+select t.logout();
+delete from profiles where id in ('00000000-0000-0000-0000-0000000000b1','00000000-0000-0000-0000-0000000000b2');
 commit;
 
 select ok, name from t.results where not ok;

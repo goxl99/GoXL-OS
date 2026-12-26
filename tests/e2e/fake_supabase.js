@@ -3,7 +3,7 @@
   const seed = window.__FAKE_SEED || { clients: [], client_items: [], org_items: [], settings: [], profiles: [] };
   const tables = JSON.parse(JSON.stringify(seed));
   const users = window.__FAKE_USERS || {};              // email -> { id, password }
-  const pk = { clients: ['id'], client_items: ['client_id','kind','key'], org_items: ['kind','key'], settings: ['key'], profiles: ['id'] };
+  const pk = { clients: ['id'], client_items: ['client_id','kind','key'], org_items: ['kind','key'], settings: ['key'], profiles: ['id'], vision_boards: ['user_id'] };
   let seq = 1000, clk = 0, session = null; const stamp = () => new Date(1.8e12 + (++clk) * 1000).toISOString(); const calls = [];
   try { session = JSON.parse(sessionStorage.getItem('fake-session')); } catch (e) {}
   function builder(name) {

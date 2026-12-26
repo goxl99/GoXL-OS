@@ -51,13 +51,20 @@ $('monthly').textContent=D.reviewed===month()?'Done for this month.':'Due: updat
 $('quarterly').textContent=D.quarterDone===quarter()?'Done for this quarter.':'Due: move what you achieved to the Proof Wall, set the next level, remove what you no longer want.';
 $('proofs').innerHTML=(D.proofs||[]).map((p,i)=>`<figure data-p="${i}">${p.pic?`<img src="${esc(p.pic)}" alt="${esc(p.title)}">`:'<div class="blank">No photo yet</div>'}<figcaption>${esc(p.title)} · ${esc(p.date)}</figcaption><div class="row"><label class="btn gh">Real photo<input type="file" accept="image/*" data-proof hidden></label><button class="gh" data-unproof>Remove</button></div></figure>`).join('')||'<p class="s">Empty on day one. Mark a goal as achieved and its real photo goes here.</p>';
 $('identity').value!==(D.identity||'')&&($('identity').value=D.identity||'');$('line').value!==(D.line??LINE)&&($('line').value=D.line??LINE);
-$('income').value!==(D.income||'')&&($('income').value=D.income||'');$('layout').value=D.layout||'system';
+$('income').value!==(D.income||'')&&($('income').value=D.income||'');$('layout').value=styleOf();$('theme').value=D.theme==='custom'||THEMES[D.theme]?D.theme||'sunny':'sunny';applyTheme();$('mycolours').hidden=D.theme!=='custom';
+document.querySelectorAll('[data-c]').forEach(i=>i.value=myColours()[i.dataset.c]);$('stick').value=stickOf();$('stickbox').hidden=styleOf()==='system'||styleOf()==='grid';$('morepics').hidden=styleOf()==='system'||styleOf()==='grid';
+$('extras').innerHTML=(D.extras||[]).map((p,i)=>`<button data-x="${i}" title="Remove" aria-label="Remove extra picture ${i+1}"><img src="${esc(p)}" alt=""></button>`).join('');
 $('mepic').innerHTML=D.me?`<img src="${esc(D.me)}" alt="You">`:'';$('medel').hidden=!D.me;
 document.querySelectorAll('[data-plan]').forEach(c=>c.checked=(D.plan||[]).includes(+c.dataset.plan))}
 
 function wireSystem(){
 for(const[id,key]of[['identity','identity'],['line','line'],['income','income']])$(id).oninput=e=>{D[key]=e.target.value;persist();$('warns').innerHTML=moneyWarnings().map(w=>`<p class="warn">${esc(w)}</p>`).join('');later()};
-$('layout').onchange=e=>{D.layout=e.target.value;persist();draw()};
+$('theme').innerHTML=Object.entries(THEMES).map(([k,t])=>`<option value="${k}">${t.label}</option>`).join('')+'<option value="custom">My own colours</option>';
+$('stick').onchange=e=>{D.stick=e.target.value;persist();draw()};
+document.querySelectorAll('[data-c]').forEach(i=>i.oninput=()=>{D.colors={...myColours(),[i.dataset.c]:i.value};persist();applyTheme();later()});
+$('layout').onchange=e=>{D.layout=e.target.value;persist();paint()};$('theme').onchange=e=>{D.theme=e.target.value;persist();paint()};
+$('extrafiles').onchange=async e=>{const files=[...e.target.files];e.target.value='';for(const f of files){D.extras=D.extras||[];if(D.extras.length>=MAX_EXTRAS){$('msg').textContent='You can add up to '+MAX_EXTRAS+' extra pictures.';break}await photoFrom(f,p=>D.extras.push(p))}};
+$('extras').onclick=e=>{const b=e.target.closest('[data-x]');if(b){D.extras.splice(+b.dataset.x,1);persist();paint()}};
 const photoFrom=async(file,done)=>{if(!file||!/^image\//.test(file.type))return;const u=URL.createObjectURL(file);try{done(await shrink(u));persist();paint()}catch(x){$('msg').textContent='That photo could not be opened.'}URL.revokeObjectURL(u)};
 $('mefile').onchange=e=>{photoFrom(e.target.files[0],p=>D.me=p);e.target.value=''};
 $('medel').onclick=()=>{D.me='';persist();paint()};
@@ -75,12 +82,12 @@ async function boardSystem(x,W,H,u,kind,goals,imgs){const wide=W>H,m=30*u,gap=12
 const boxes=['money','career','audience','home',null,'travel','vehicle','body','proof'],used=new Set();
 const inBox=boxes.map(k=>{const b=BUCKETS.find(b=>b[0]===k);if(!b)return[];const l=goals.filter(g=>b[2].includes(g.type)).slice(0,PER_BUCKET);l.forEach(g=>used.add(g));return l});
 const rest=goals.filter(g=>!used.has(g)),strip=rest.length&&!wide?250*u:0,side=rest.length&&wide?(rest.length>4?520:300)*u:0,y0=top+90*u,y1=wide?H-140*u:foot-64*u-strip,cw=(W-2*m-2*gap-(side?side+gap:0))/3,ch=(y1-y0-2*gap)/3;
-const frame=(cx,cy,w,h,label,hint,dash)=>{x.save();x.beginPath();x.roundRect(cx,cy,w,h,16*u);x.fillStyle=dash?'#0F2A1E':'#17382a';x.fill();if(dash){x.setLineDash([14*u,10*u]);x.strokeStyle='#C8E600';x.lineWidth=3*u;x.stroke()}
-x.textAlign='center';x.fillStyle='#C8E600';x.fillText(fit(x,label,w-24*u,26*u),cx+w/2,cy+h/2-8*u);x.fillStyle='#a9bdb2';x.font=`500 ${19*u}px Montserrat,sans-serif`;wrap(x,hint,w-30*u,3).forEach((l,j)=>x.fillText(l,cx+w/2,cy+h/2+24*u+j*25*u));x.restore()};
+const frame=(cx,cy,w,h,label,hint,dash)=>{x.save();x.beginPath();x.roundRect(cx,cy,w,h,16*u);const T=theme();x.fillStyle=dash?T.bg:T.card;x.fill();if(dash){x.setLineDash([14*u,10*u]);x.strokeStyle=T.accent;x.lineWidth=3*u;x.stroke()}
+x.textAlign='center';x.fillStyle=T.accent;x.fillText(fit(x,label,w-24*u,26*u),cx+w/2,cy+h/2-8*u);x.fillStyle=T.soft;x.font=`500 ${19*u}px Montserrat,sans-serif`;wrap(x,hint,w-30*u,3).forEach((l,j)=>x.fillText(l,cx+w/2,cy+h/2+24*u+j*25*u));x.restore()};
 const cover=(im,cx,cy,w,h)=>{x.save();x.beginPath();x.roundRect(cx,cy,w,h,14*u);x.clip();const k=Math.max(w/im.width,h/im.height);x.drawImage(im,cx+w/2-im.width*k/2,cy+h/2-im.height*k/2,im.width*k,im.height*k);x.restore()};
 for(let i=0;i<9;i++){const cx=m+(i%3)*(cw+gap),cy=y0+Math.floor(i/3)*(ch+gap),k=boxes[i];
 if(k===null){const me=D.me?await load(D.me):null,line=D.identity||'I am a person who…';if(me)cover(me,cx,cy,cw,ch);else frame(cx,cy,cw,ch,'YOUR PHOTO','',false);
-x.save();x.font=`700 ${22*u}px Montserrat,sans-serif`;const ls=wrap(x,line,cw-24*u,3),h=ls.length*28*u+18*u;x.fillStyle='#C8E600';x.beginPath();x.roundRect(cx,cy+ch-h,cw,h,14*u);x.fill();x.fillStyle='#0F2A1E';x.textAlign='center';ls.forEach((l,j)=>x.fillText(l,cx+cw/2,cy+ch-h+30*u+j*28*u));x.restore();continue}
+x.save();x.font=`700 ${22*u}px Montserrat,sans-serif`;const ls=wrap(x,line,cw-24*u,3),h=ls.length*28*u+18*u;x.fillStyle=theme().pop;x.beginPath();x.roundRect(cx,cy+ch-h,cw,h,14*u);x.fill();x.fillStyle=theme().onPop;x.textAlign='center';ls.forEach((l,j)=>x.fillText(l,cx+cw/2,cy+ch-h+30*u+j*28*u));x.restore();continue}
 if(k==='proof'){const ps=(D.proofs||[]).filter(p=>p.pic).slice(-4),pics=(await Promise.all(ps.map(p=>load(p.pic)))).filter(Boolean);
 if(!pics.length){frame(cx,cy,cw,ch,'PROOF WALL','Real photos go here as you achieve',true);continue}
 const cols=pics.length>1?2:1,rows=Math.ceil(pics.length/2),pw=(cw-(cols-1)*6*u)/cols,ph=(ch-(rows-1)*6*u)/rows;pics.forEach((im,j)=>cover(im,cx+(j%2)*(pw+6*u),cy+Math.floor(j/2)*(ph+6*u),pw,ph));continue}

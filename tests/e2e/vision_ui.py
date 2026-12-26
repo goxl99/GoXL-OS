@@ -118,7 +118,7 @@ with sync_playwright() as p:
     pg.click('#donemonth'); pg.locator('[data-plan="1"]').check(); pg.wait_for_timeout(1600)
     d = saved(pg)['data']
     check('system answers are saved', d['income'] == '50000' and d['me'].startswith('data:image/') and d['proofs'][0]['pic'].startswith('data:image/') and d['plan'] == [1] and len(d['top']['a']) == 3, {k: str(v)[:40] for k, v in d.items()})
-    for layout in ('system', 'grid'):
+    for layout in ('collage', 'polaroid', 'system', 'grid'):
         pg.select_option('#layout', layout)
         with pg.expect_download() as dl: pg.click('button[data-s=a4]')
         dl.value.save_as('/tmp/board_%s.png' % layout)
@@ -129,7 +129,12 @@ with sync_playwright() as p:
     with pg.expect_download() as dl: pg.click('button[data-s=wall]')
     dl.value.save_as('/tmp/board_wall.png')
     check('phone wallpaper stays portrait', size('/tmp/board_wall.png') == (1080, 1920), size('/tmp/board_wall.png'))
-    check('both board layouts download', os.path.getsize('/tmp/board_system.png') > 20000 and os.path.getsize('/tmp/board_grid.png') > 20000 and not errs, errs)
+    pg.select_option('#layout', 'collage'); pg.select_option('#theme', 'custom')
+    pg.eval_on_selector('[data-c=bg]', "e => { e.value = '#102a43'; e.dispatchEvent(new Event('input')) }")
+    pg.select_option('#stick', 'pins'); pg.wait_for_timeout(1500)
+    px = pg.evaluate("[...document.getElementById('prev').getContext('2d').getImageData(2, 2, 1, 1).data]")
+    check('own colours and sticking style apply', px[:3] == [16, 42, 67] and pg.evaluate("D.stick + D.theme") == 'pinscustom' and not errs, [px, errs])
+    check('all four board styles download', all(os.path.getsize('/tmp/board_%s.png' % k) > 20000 for k in ('collage','polaroid','system','grid')) and not errs, errs)
     again, errs2 = page(b, prof('Client', 'c1'), board={'user_id': 'u-1', 'data': d}, w=390); again.goto(BASE + 'vision/'); again.wait_for_selector('#goals .card')
     check('everything comes back on a phone', again.input_value('#income') == '50000' and again.locator('#mepic img').count() == 1 and again.locator('#proofs figure img').count() == 1 and again.locator('[data-plan="1"]').is_checked() and not errs2, errs2)
     check('still no sideways scroll on a phone', again.evaluate('document.documentElement.scrollWidth<=innerWidth'), again.evaluate('document.documentElement.scrollWidth'))
